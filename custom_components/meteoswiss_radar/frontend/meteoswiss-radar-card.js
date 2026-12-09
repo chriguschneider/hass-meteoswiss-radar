@@ -597,6 +597,64 @@ function homeLatLng(hass) {
   return [lat, lon];
 }
 
+// Same test as the Home Assistant frontend (src/data/external.ts).
+function isCompanionApp() {
+  return !!(
+    window.externalApp ||
+    window.externalAppV2 ||
+    window.webkit?.messageHandlers?.getExternalAuth
+  );
+}
+
+function finiteLatLng(lat, lon) {
+  if (typeof lat !== "number" || typeof lon !== "number") return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  return [lat, lon];
+}
+
+// Position of a person / device_tracker / zone as [lat, lon], or null:
+// its own coordinates; else the first zone in `in_zones` that has some; else,
+// with state `home`, the HA home (a person at home through a router tracker
+// has no coordinates, only in_zones). Never [0, 0].
+function entityLatLng(hass, entityId) {
+  const st = typeof entityId === "string" ? hass?.states?.[entityId] : null;
+  if (!st) return null;
+  const own = finiteLatLng(st.attributes?.latitude, st.attributes?.longitude);
+  if (own) return own;
+  const zones = st.attributes?.in_zones;
+  if (Array.isArray(zones)) {
+    for (const zoneId of zones) {
+      const z = hass.states[zoneId];
+      const pos = finiteLatLng(z?.attributes?.latitude, z?.attributes?.longitude);
+      if (pos) return pos;
+    }
+  }
+  if (st.state === "home") return homeLatLng(hass);
+  return null;
+}
+
+// Entity the map follows: the app user's person (follow_user, companion app
+// only), else center_entity, else null.
+function followedEntityId(hass, config) {
+  if (config?.follow_user === true && isCompanionApp() && hass?.user?.id) {
+    for (const [id, st] of Object.entries(hass.states || {})) {
+      if (id.startsWith("person.") && st?.attributes?.user_id === hass.user.id) return id;
+    }
+  }
+  return typeof config?.center_entity === "string" && config.center_entity
+    ? config.center_entity
+    : null;
+}
+
+function followedLatLng(hass, config) {
+  const id = followedEntityId(hass, config);
+  return id ? entityLatLng(hass, id) : null;
+}
+
+const FOLLOW_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22">' +
+  '<circle cx="12" cy="12" r="7" fill="#e53935" stroke="#fff" stroke-width="2.4"/></svg>';
+
 class MeteoSwissRadarCard extends HTMLElement {
   constructor() {
     super();
@@ -720,11 +778,55 @@ class MeteoSwissRadarCard extends HTMLElement {
   // map or reloading frames. A removed `center` goes back to the HA home.
   _applyViewInPlace(c, prev) {
     if (!this._map) return;
+    const followChanged =
+      c.follow_user !== prev.follow_user || c.center_entity !== prev.center_entity;
     const centerChanged = String(c.center) !== String(prev.center);
-    if (!centerChanged && Number(c.zoom) === Number(prev.zoom)) return;
-    const center = c.center || homeLatLng(this._hass);
+    if (!followChanged && !centerChanged && Number(c.zoom) === Number(prev.zoom)) return;
+    const pos = this._syncFollowMarker();
+    const center = pos || c.center || homeLatLng(this._hass);
     if (center) this._map.setView(center, c.zoom);
     else this._map.setZoom(c.zoom);
+  }
+
+  _followPos() {
+    return followedLatLng(this._hass, this._config);
+  }
+
+  // Create, move or remove the second (followed) marker and remember the
+  // followed coordinates. Returns the position, or null.
+  _syncFollowMarker(leaflet) {
+    const L = leaflet || this._L || window.L;
+    const pos = this._followPos();
+    this._followKey = pos ? pos.join(",") : null;
+    if (!this._map || !L) return pos;
+    if (!pos) {
+      if (this._followMarker) this._map.removeLayer(this._followMarker);
+      this._followMarker = null;
+    } else if (this._followMarker) {
+      this._followMarker.setLatLng(pos);
+    } else {
+      this._followMarker = L.marker(pos, {
+        icon: L.divIcon({
+          className: "",
+          html: FOLLOW_ICON_SVG,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        }),
+        interactive: false,
+      }).addTo(this._map);
+    }
+    return pos;
+  }
+
+  // On a hass update: re-centre (keeping the zoom) only when the followed
+  // coordinates changed, so a manually panned map does not snap back.
+  _applyFollow() {
+    if (!this._map) return;
+    const before = this._followKey;
+    const pos = this._syncFollowMarker();
+    if (pos && this._followKey !== before) {
+      this._map.setView(pos, this._map.getZoom());
+    }
   }
 
   // Create/remove overlay and lightning layers on the live map so editor chip
@@ -781,6 +883,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     const prevLang = this._hass ? resolveLang(this._hass) : null;
     this._hass = hass;
     if (this._initialized && prevLang !== resolveLang(hass)) this._applyLanguage();
+    this._applyFollow();
     this._maybeInit().catch((err) => {
       console.warn("meteoswiss-radar-card: initialization failed:", err);
     });
@@ -1234,7 +1337,9 @@ class MeteoSwissRadarCard extends HTMLElement {
 
   _createMap(L) {
     const container = this.shadowRoot.getElementById("map");
-    const center = this._config.center || [
+    const followPos = this._followPos();
+    this._followKey = followPos ? followPos.join(",") : null;
+    const center = followPos || this._config.center || [
       this._hass.config.latitude,
       this._hass.config.longitude,
     ];
@@ -1259,6 +1364,8 @@ class MeteoSwissRadarCard extends HTMLElement {
       }),
       interactive: false,
     }).addTo(this._map);
+    this._followMarker = null;
+    this._syncFollowMarker(L);
     const RadarLayer = makeRadarLayerClass(L);
     // Rate layer first, then overlay layers in z-order (snow < snowrain < freezingrain).
     this._radar = new RadarLayer().addTo(this._map);
@@ -2082,6 +2189,8 @@ const EDITOR_LABELS = {
   large_label: "Large time label",
   ...Object.fromEntries(OVERLAYS.map(o => [o.cfgKey, `${o.label} overlay`])),
   use_other_location: "Use another location",
+  follow_user: "Follow me in the Home Assistant app",
+  center_entity: "Follow a person or device (optional)",
   query: "Place",
   location: "",
 };
@@ -2403,6 +2512,26 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
     );
     body.appendChild(this._locSwitchForm);
 
+    // Each control writes its own key; off / cleared removes it.
+    this._followUserForm = this._makeLocalForm(
+      [{ name: "follow_user", selector: { boolean: {} } }],
+      (value) => this._setConfigKey("follow_user", value.follow_user === true ? true : undefined),
+    );
+    body.appendChild(this._followUserForm);
+    this._followEntityForm = this._makeLocalForm(
+      [{
+        name: "center_entity",
+        selector: { entity: { domain: ["person", "device_tracker", "zone"] } },
+      }],
+      (value) => this._setConfigKey(
+        "center_entity",
+        typeof value.center_entity === "string" && value.center_entity
+          ? value.center_entity
+          : undefined,
+      ),
+    );
+    body.appendChild(this._followEntityForm);
+
     const fields = document.createElement("div");
     this._locFieldsEl = fields;
 
@@ -2488,6 +2617,13 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
     this._emit(config);
   }
 
+  _setConfigKey(key, value) {
+    const config = { ...this._config };
+    if (value === undefined) delete config[key];
+    else config[key] = value;
+    this._emit(config);
+  }
+
   _setCenter(center) {
     this._locOther = true;
     this._emit({ ...this._config, center });
@@ -2565,6 +2701,10 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
       `${LOCATION_TEXT.home}: ${name ? `${name} · ` : ""}${where}`;
     const on = this._useOther();
     this._locSwitchForm.data = { use_other_location: on };
+    this._followUserForm.data = { follow_user: this._config?.follow_user === true };
+    this._followEntityForm.data = this._config?.center_entity
+      ? { center_entity: this._config.center_entity }
+      : {};
     this._locFieldsEl.hidden = !on;
     const c = this._config?.center;
     this._locMapForm.data = Array.isArray(c) && c.length === 2
@@ -2573,7 +2713,10 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
     this._locSearchBtn.disabled = this._locBusy === true;
     this._locSearchBtn.textContent = this._locBusy ? LOCATION_TEXT.searching : LOCATION_TEXT.search;
     if (this._hass) {
-      for (const f of [this._locSwitchForm, this._locQueryForm, this._locMapForm]) {
+      for (const f of [
+        this._locSwitchForm, this._followUserForm, this._followEntityForm,
+        this._locQueryForm, this._locMapForm,
+      ]) {
         f.hass = this._hass;
       }
     }
