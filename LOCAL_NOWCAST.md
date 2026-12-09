@@ -203,6 +203,38 @@ sensor keeps reporting what the radar actually sees, so a held signal shows up a
 `dry` with protection still on, and the `protection_hold_until` attribute says
 until when.
 
+## Rain where you are
+
+Pick `person` or `device_tracker` entities under *Configure → Rain where you
+are*, and each gets two more sensors on the same device: *Rain status (Name)*
+(`dry`, `approaching`, `active`, `unknown`) and *Rain in (Name)* (minutes, on
+by default). They evaluate the radar at that entity's position on the same
+5-minute refresh, with the same threshold, and share the downloaded frames
+with the home sensors.
+
+The position is decided on every refresh:
+
+1. A missing, `unavailable` or `unknown` entity has no position.
+2. Own coordinates are used. If they come from a GPS tracker (for a
+   `person`, the tracker in its `source` attribute), only when
+   `gps_accuracy` is at most 1000 m and the tracker reported within the last
+   3 hours.
+3. Otherwise the centre of the first zone in `in_zones` (on Home Assistant
+   versions without `in_zones`: `zone.home` while the state is `home`). Zones
+   have no age limit, so someone at home through a router tracker is covered.
+4. Otherwise there is no position.
+
+Without a position, or outside radar coverage, both sensors read `unknown`;
+they never fall back to the home location. A move of 2 km or more starts a
+fresh event history. The status sensor's attributes say how the position was
+found, never where: `location_source` (`gps`, `zone` or `none`) and
+`location_age_minutes` (for `gps` only).
+
+These sensors are radar only: the weather entity forecasts home, so there is no
+*Next rain* beyond the radar's horizon, and there is no protection binary
+sensor or minimum hold per person. The decision is in
+[ADR-0013](docs/adr/0013-tracked-location-nowcast.md).
+
 ## Missing data
 
 Missing or stale current radar data never produces a false all-clear. If the

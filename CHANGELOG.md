@@ -8,6 +8,14 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
+### Added
+
+- **Rain warning where you are.** Pick people or phones in the nowcast options and each gets its own *Rain in* and *Rain status* sensor that follows them, ready for your own notification automation. Home sensors and rain protection are unchanged. Requires restart.
+
+### Under the hood
+
+- ADR-0013: one radar-only coordinator per tracked entity, sharing the proxy cache; positions never appear in attributes, logs or diagnostics.
+
 ## [v0.18.0] — 2026-11-18
 
 ![The card editor's new Location panel with Thun picked from the place search, and the preview map next to it centred on Thun](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/editor-location.png)
