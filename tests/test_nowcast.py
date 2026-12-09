@@ -1165,3 +1165,489 @@ def test_coordinator_threshold_controls_measurement_and_forecast(
     assert coordinator.frame_failures == expected_failures
     if status in (RainStatus.ACTIVE, RainStatus.APPROACHING):
         assert result.event_end == now + timedelta(minutes=40)
+
+
+# ---------------------------------------------------------------------------
+# Tests: tracked locations (#273, ADR-0013)
+# ---------------------------------------------------------------------------
+
+from custom_components.meteoswiss_radar import nowcast as _nowcast_module  # noqa: E402
+from custom_components.meteoswiss_radar.nowcast import (  # noqa: E402
+    LOCATION_MAX_AGE,
+    resolve_tracked_position,
+)
+
+_NOW = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+# Synthetic positions; only the zone/GPS distinction matters to these tests.
+_ZONE_HOME = SimpleNamespace(
+    state="0", attributes={"latitude": 46.95, "longitude": 7.44},
+    last_reported=_NOW - timedelta(days=30),
+)
+_ZONE_WORK = SimpleNamespace(
+    state="0", attributes={"latitude": 47.37, "longitude": 8.54},
+    last_reported=_NOW - timedelta(days=30),
+)
+
+
+class _States:
+    """The state machine surface the helper uses: `.get(entity_id)`."""
+
+    def __init__(self, states: dict | None = None) -> None:
+        self.states = dict(states or {})
+
+    def get(self, entity_id: str) -> object:
+        return self.states.get(entity_id)
+
+
+def _tracker(
+    state: str = "not_home",
+    *,
+    age: timedelta = timedelta(minutes=5),
+    **attributes: object,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        state=state, attributes=attributes, last_reported=_NOW - age
+    )
+
+
+def _gps(age: timedelta = timedelta(minutes=5), **extra: object) -> SimpleNamespace:
+    return _tracker(
+        age=age,
+        latitude=46.5,
+        longitude=7.5,
+        gps_accuracy=20,
+        source_type="gps",
+        **extra,
+    )
+
+
+def test_gps_tracker_with_fresh_coordinates_is_used() -> None:
+    states = _States({"device_tracker.phone": _gps(age=timedelta(minutes=12))})
+    position = resolve_tracked_position(states, "device_tracker.phone", _NOW)
+    assert position is not None
+    assert (position.latitude, position.longitude) == (46.5, 7.5)
+    assert position.source == "gps"
+    assert position.age == timedelta(minutes=12)
+
+
+def test_inaccurate_gps_gives_no_position() -> None:
+    phone = _gps()
+    phone.attributes["gps_accuracy"] = 1001
+    states = _States({"device_tracker.phone": phone, "zone.home": _ZONE_HOME})
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is None
+
+
+def test_gps_accuracy_at_the_limit_is_accepted() -> None:
+    phone = _gps()
+    phone.attributes["gps_accuracy"] = 1000
+    states = _States({"device_tracker.phone": phone})
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is not None
+
+
+def test_stale_gps_gives_no_position() -> None:
+    states = _States({
+        "device_tracker.phone": _gps(age=LOCATION_MAX_AGE + timedelta(minutes=1)),
+        "zone.home": _ZONE_HOME,
+    })
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is None
+
+
+def test_non_gps_coordinates_have_no_age_limit() -> None:
+    tracker = _tracker(
+        age=timedelta(days=1), latitude=46.5, longitude=7.5, source_type="router"
+    )
+    states = _States({"device_tracker.box": tracker})
+    position = resolve_tracked_position(states, "device_tracker.box", _NOW)
+    assert position is not None
+    assert position.age == timedelta(days=1)
+
+
+def test_person_follows_its_gps_source_tracker_age() -> None:
+    def person() -> SimpleNamespace:
+        # The person's own state is fresh; only the source tracker is aged.
+        return _tracker(
+            age=timedelta(0), latitude=46.5, longitude=7.5, gps_accuracy=20,
+            source="device_tracker.phone",
+        )
+
+    stale = _States({
+        "person.alice": person(),
+        "device_tracker.phone": _gps(age=timedelta(hours=4)),
+    })
+    fresh = _States({
+        "person.alice": person(),
+        "device_tracker.phone": _gps(age=timedelta(hours=1)),
+    })
+    assert resolve_tracked_position(stale, "person.alice", _NOW) is None
+    position = resolve_tracked_position(fresh, "person.alice", _NOW)
+    assert position is not None
+    assert position.source == "gps"
+    assert position.age == timedelta(hours=1)
+
+
+def test_person_home_through_router_uses_zone_centre_without_age_limit() -> None:
+    states = _States({
+        "person.bob": _tracker(
+            "home", age=timedelta(days=2), source="device_tracker.router",
+            in_zones=["zone.home"],
+        ),
+        "device_tracker.router": _tracker(
+            "home", age=timedelta(days=2), source_type="router"
+        ),
+        "zone.home": _ZONE_HOME,
+    })
+    position = resolve_tracked_position(states, "person.bob", _NOW)
+    assert position is not None
+    assert (position.latitude, position.longitude) == (46.95, 7.44)
+    assert position.source == "zone"
+    assert position.age is None
+
+
+def test_first_zone_with_coordinates_wins() -> None:
+    states = _States({
+        "person.bob": _tracker(
+            "Work", in_zones=["zone.gone", "zone.work", "zone.home"]
+        ),
+        "zone.work": _ZONE_WORK,
+        "zone.home": _ZONE_HOME,
+    })
+    position = resolve_tracked_position(states, "person.bob", _NOW)
+    assert position is not None
+    assert (position.latitude, position.longitude) == (47.37, 8.54)
+
+
+def test_home_without_in_zones_uses_zone_home() -> None:
+    """HA 2024.7 has no `in_zones`; "home" is then the one usable zone."""
+    states = _States({
+        "device_tracker.router": _tracker("home", age=timedelta(days=3)),
+        "zone.home": _ZONE_HOME,
+    })
+    position = resolve_tracked_position(states, "device_tracker.router", _NOW)
+    assert position is not None
+    assert position.source == "zone"
+    assert (position.latitude, position.longitude) == (46.95, 7.44)
+
+
+def test_empty_in_zones_at_home_gives_no_position() -> None:
+    states = _States({
+        "device_tracker.router": _tracker("home", in_zones=[]),
+        "zone.home": _ZONE_HOME,
+    })
+    assert resolve_tracked_position(states, "device_tracker.router", _NOW) is None
+
+
+def test_not_home_without_coordinates_gives_no_position() -> None:
+    states = _States({
+        "device_tracker.router": _tracker("not_home"),
+        "zone.home": _ZONE_HOME,
+    })
+    assert resolve_tracked_position(states, "device_tracker.router", _NOW) is None
+
+
+def test_missing_entity_gives_no_position() -> None:
+    states = _States({"zone.home": _ZONE_HOME})
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is None
+
+
+@pytest.mark.parametrize("state", ["unavailable", "unknown"])
+def test_unusable_entity_state_gives_no_position(state: str) -> None:
+    phone = _gps(in_zones=["zone.home"])
+    phone.state = state
+    states = _States({"device_tracker.phone": phone, "zone.home": _ZONE_HOME})
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is None
+
+
+@pytest.mark.parametrize(
+    "latitude, longitude",
+    [("46.5", "7.5"), (None, 7.5), (float("nan"), 7.5), (True, 7.5),
+     (46.5, float("inf")), (91.0, 7.5)],
+)
+def test_non_numeric_coordinates_are_not_a_position(latitude, longitude) -> None:
+    states = _States({
+        "device_tracker.phone": _tracker(
+            latitude=latitude, longitude=longitude, source_type="gps"
+        )
+    })
+    assert resolve_tracked_position(states, "device_tracker.phone", _NOW) is None
+
+
+def _grid(latitude: float, longitude: float) -> tuple[float, float]:
+    """Synthetic map: (46.0, 7.0) is the fixture's wet point, 0.01 deg = 1 km."""
+    return 610.3328 + (longitude - 7.0) * 100, 160.6157 + (latitude - 46.0) * 100
+
+
+_OUTSIDE = {"x_min": 0, "x_max": 1, "y_min": 0, "y_max": 1}
+
+
+def _tracked_setup(states: _States, frame_for=None):  # noqa: ANN001
+    """A tracked coordinator over the real frame fixture at a synthetic place.
+
+    Timings are synthetic; geometry and colours come from the committed real
+    frame/animation fixtures, as in the threshold test above.
+    """
+    now = datetime.now(UTC)
+    manifest = _fixture_animation()
+    manifest["map_images"] = [{"pictures": [
+        {
+            "data_type": "measurement",
+            "timestamp": (now - timedelta(minutes=5)).timestamp(),
+            "radar_url": "/measurement.json",
+        },
+        *[
+            {
+                "data_type": "forecast",
+                "timestamp": (now + timedelta(minutes=m)).timestamp(),
+                "radar_url": f"/forecast-{m}.json",
+            }
+            for m in range(10, 121, 10)
+        ],
+    ]}]
+    frame_path = pathlib.Path(__file__).parent / "fixtures" / "frame.json"
+    frame = json.loads(frame_path.read_text(encoding="utf-8"))
+
+    async def _get(tail: str) -> dict:
+        if tail == "product/output/versions.json":
+            return {"precipitation/animation": "test"}
+        if tail.endswith("/animation.json"):
+            return manifest
+        return frame_for(frame) if frame_for else frame
+
+    proxy = MagicMock()
+    proxy.async_get_json = AsyncMock(side_effect=_get)
+    hass = MagicMock()
+    # A home location that must never be used for a tracked entity.
+    hass.config.latitude, hass.config.longitude = 46.0, 7.0
+
+    async def _executor(fn, *args):  # noqa: ANN001
+        return fn(*args)
+
+    hass.async_add_executor_job = _executor
+    hass.states = states
+    hass.services.has_service.return_value = True
+    hass.services.async_call = AsyncMock()
+    coordinator = MeteoSwissRadarNowcastCoordinator(
+        hass, proxy, rain_threshold_mm_h=0.0,
+        location_entity_id="device_tracker.phone",
+    )
+    return coordinator, proxy, hass
+
+
+def _phone_at(latitude: float, longitude: float) -> _States:
+    phone = SimpleNamespace(
+        state="not_home",
+        attributes={
+            "latitude": latitude, "longitude": longitude,
+            "gps_accuracy": 10, "source_type": "gps",
+        },
+        last_reported=datetime.now(UTC) - timedelta(minutes=7, seconds=5),
+    )
+    return _States({"device_tracker.phone": phone})
+
+
+def test_tracked_coordinator_evaluates_at_the_resolved_position() -> None:
+    coordinator, _, hass = _tracked_setup(_phone_at(46.0, 7.0))
+    with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
+        result = _run(coordinator._async_update_data())
+    assert result.status is RainStatus.ACTIVE
+    assert (coordinator._x_km, coordinator._y_km) == _grid(46.0, 7.0)
+    assert coordinator.location_in_radar_coverage is True
+    assert coordinator.location_source == "gps"
+    assert coordinator.location_age_minutes == 7
+
+
+def test_tracked_coordinator_never_reads_the_weather_forecast() -> None:
+    coordinator, _, hass = _tracked_setup(_phone_at(46.0, 7.0))
+    with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
+        _run(coordinator._async_update_data())
+    hass.services.async_call.assert_not_called()
+    assert coordinator.forecast_available is None
+
+
+def test_tracked_coordinator_without_position_reads_unknown() -> None:
+    """No position: UNKNOWN, no frames fetched, and never the home location."""
+    coordinator, proxy, _ = _tracked_setup(_States())
+    coordinator.data = RainNowcast(
+        status=RainStatus.ACTIVE, protection_active=True, currently_wet=True,
+        event_start=None, event_end=None, event_end_open=True,
+        lead_time_minutes=None, forecast_horizon_end=None, measurement_time=None,
+        dry_window_minutes=30, warning_lead_minutes=30,
+    )
+    result = _run(coordinator._async_update_data())
+    assert result.status is RainStatus.UNKNOWN
+    assert result.lead_time_minutes is None
+    assert result.protection_active is None
+    assert coordinator.location_source == "none"
+    assert coordinator.location_age_minutes is None
+    assert coordinator._x_km is None and coordinator._y_km is None
+    proxy.async_get_json.assert_not_called()
+
+
+def test_tracked_coordinator_outside_coverage_reads_unknown() -> None:
+    coordinator, _, _ = _tracked_setup(
+        _phone_at(46.0, 7.0), frame_for=lambda f: {**f, "coords": _OUTSIDE}
+    )
+    with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
+        result = _run(coordinator._async_update_data())
+    assert result.status is RainStatus.UNKNOWN
+    assert result.lead_time_minutes is None
+    assert coordinator.location_in_radar_coverage is False
+
+
+def test_outside_coverage_does_not_carry_an_active_event() -> None:
+    """An ACTIVE event from inside coverage must not survive outside it."""
+    outside = {"on": False}
+
+    def _frames(frame: dict) -> dict:
+        return {**frame, "coords": _OUTSIDE} if outside["on"] else frame
+
+    coordinator, _, _ = _tracked_setup(_phone_at(46.0, 7.0), frame_for=_frames)
+    with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
+        coordinator.data = _run(coordinator._async_update_data())
+        assert coordinator.data.status is RainStatus.ACTIVE
+        outside["on"] = True
+        second = _run(coordinator._async_update_data())
+    assert second.status is RainStatus.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "longitude, keeps_previous", [(7.019, True), (7.02, False), (7.5, False)]
+)
+def test_a_jump_of_two_km_resets_previous(longitude, keeps_previous) -> None:
+    states = _phone_at(46.0, 7.0)
+    coordinator, _, _ = _tracked_setup(states)
+    seen: list = []
+    real = _nowcast_module.evaluate_nowcast
+
+    def _spy(**kwargs):  # noqa: ANN003
+        seen.append(kwargs["previous"])
+        return real(**kwargs)
+
+    with (
+        patch.object(_nowcast_module, "wgs84_to_grid_km", _grid),
+        patch.object(_nowcast_module, "evaluate_nowcast", _spy),
+    ):
+        coordinator.data = _run(coordinator._async_update_data())
+        assert seen and all(previous is None for previous in seen)
+        seen.clear()
+        states.states["device_tracker.phone"].attributes["longitude"] = longitude
+        _run(coordinator._async_update_data())
+    expected = coordinator.data if keeps_previous else None
+    assert seen and all(previous is expected for previous in seen)
+
+
+def test_lost_position_resets_previous_when_found_again() -> None:
+    states = _phone_at(46.0, 7.0)
+    coordinator, _, _ = _tracked_setup(states)
+    with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
+        coordinator.data = _run(coordinator._async_update_data())
+        phone = states.states.pop("device_tracker.phone")
+        coordinator.data = _run(coordinator._async_update_data())
+        assert coordinator.data.status is RainStatus.UNKNOWN
+        states.states["device_tracker.phone"] = phone
+        coordinator._resolve_tracked_point(datetime.now(UTC))
+        assert coordinator._previous_for_point() is None
+
+
+def test_home_coordinator_keeps_its_fixed_point_and_previous() -> None:
+    coordinator = _coordinator()
+    assert coordinator.location_entity_id is None
+    assert coordinator._x_km is not None
+    coordinator.data = object()
+    assert coordinator._previous_for_point() is coordinator.data
+
+
+# ---------------------------------------------------------------------------
+# Tests: setup of tracked coordinators (#273)
+# ---------------------------------------------------------------------------
+
+import custom_components.meteoswiss_radar as _integration  # noqa: E402
+
+
+def _setup_with(options: dict, *, home_in_coverage: bool):
+    """Run _async_setup_nowcast with recording coordinators."""
+    created: list = []
+
+    def _factory(*args, **kwargs):  # noqa: ANN002, ANN003
+        coordinator = MagicMock()
+        coordinator.kwargs = kwargs
+        coordinator.async_refresh = AsyncMock()
+        coordinator.location_in_radar_coverage = (
+            home_in_coverage if "location_entity_id" not in kwargs else True
+        )
+        created.append(coordinator)
+        return coordinator
+
+    hass = MagicMock()
+    hass.data = {}
+    hass.config_entries.async_forward_entry_setups = AsyncMock()
+    entry = MagicMock()
+    entry.entry_id = "eid"
+    entry.options = options
+    with patch.object(_nowcast_module, "MeteoSwissRadarNowcastCoordinator", _factory):
+        _run(_integration._async_setup_nowcast(
+            hass, entry, MagicMock(), latitude=46.95, longitude=7.44,
+        ))
+    return hass, created
+
+
+def test_empty_option_leaves_setup_unchanged() -> None:
+    hass, created = _setup_with({"nowcast_enabled": True}, home_in_coverage=True)
+    assert len(created) == 1
+    assert hass.data[_integration.DATA_NOWCAST]["eid"] == {
+        "nowcast_coordinator": created[0]
+    }
+    hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+
+def test_home_outside_coverage_without_people_still_skips_everything() -> None:
+    hass, created = _setup_with({"nowcast_enabled": True}, home_in_coverage=False)
+    assert len(created) == 1
+    assert _integration.DATA_NOWCAST not in hass.data
+    hass.config_entries.async_forward_entry_setups.assert_not_called()
+
+
+def test_people_are_set_up_when_home_is_outside_coverage() -> None:
+    options = {
+        "nowcast_enabled": True,
+        "weather_entity_id": "weather.home",
+        "tracked_location_entities": ["person.alice", "device_tracker.phone"],
+    }
+    hass, _ = _setup_with(options, home_in_coverage=False)
+    entry_data = hass.data[_integration.DATA_NOWCAST]["eid"]
+    assert "nowcast_coordinator" not in entry_data
+    tracked = entry_data["tracked_coordinators"]
+    assert list(tracked) == ["person.alice", "device_tracker.phone"]
+    for entity_id, coordinator in tracked.items():
+        assert coordinator.kwargs["location_entity_id"] == entity_id
+        # Radar only: the weather entity forecasts home (ADR-0010).
+        assert coordinator.kwargs["weather_entity_id"] is None
+        assert coordinator.kwargs["protection_min_hold_minutes"] == 0
+        assert "latitude" not in coordinator.kwargs
+        coordinator.async_refresh.assert_awaited_once()
+    hass.config_entries.async_forward_entry_setups.assert_awaited_once()
+
+
+def test_people_sit_next_to_home_when_home_is_covered() -> None:
+    options = {"nowcast_enabled": True, "tracked_location_entities": ["person.alice"]}
+    hass, created = _setup_with(options, home_in_coverage=True)
+    entry_data = hass.data[_integration.DATA_NOWCAST]["eid"]
+    assert entry_data["nowcast_coordinator"] is created[0]
+    assert list(entry_data["tracked_coordinators"]) == ["person.alice"]
+
+
+@pytest.mark.parametrize(
+    "stored, expected",
+    [
+        (None, []),
+        ([], []),
+        ("person.alice", ["person.alice"]),
+        (["person.alice", " person.alice ", "device_tracker.p"],
+         ["person.alice", "device_tracker.p"]),
+        (["weather.home", 42, None, "zone.home"], []),
+        ({"person.alice": True}, []),
+    ],
+)
+def test_tracked_entities_option_reader(stored, expected) -> None:
+    entry = MagicMock()
+    entry.options = {} if stored is None else {"tracked_location_entities": stored}
+    assert _integration.tracked_location_entities(entry) == expected

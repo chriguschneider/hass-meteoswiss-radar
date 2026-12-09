@@ -1757,6 +1757,57 @@ def test_options_flow_stores_sections_as_flat_options() -> None:
     assert _integration.protection_min_hold_minutes(entry) == 45
 
 
+def test_options_flow_keeps_tracked_entities_as_a_flat_list() -> None:
+    """The people picker lives in its own section but is stored flat (#273)."""
+    flow = MeteoSwissRadarOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    picked = ["person.alice", "device_tracker.phone"]
+
+    result = _run(
+        flow.async_step_init(
+            {
+                "nowcast_enabled": True,
+                "rain_protection": {"protection_min_hold_minutes": 30},
+                "forecast": {},
+                "tracked_locations": {"tracked_location_entities": picked},
+            }
+        )
+    )
+
+    assert result["data"]["tracked_location_entities"] == picked
+    assert "tracked_locations" not in result["data"]
+    entry = _entry_with_options(result["data"])
+    assert _integration.tracked_location_entities(entry) == picked
+
+    # Reopening suggests the stored list in an optional multi-entity picker.
+    flow.handler = entry.entry_id
+    flow.hass = MagicMock()
+    flow.hass.config_entries.async_get_entry.return_value = entry
+    flow.async_show_form = lambda **kwargs: kwargs
+    reopened = _run(flow.async_step_init())
+    sections = {m.key: v for m, v in reopened["data_schema"].items()}
+    marker, selector = next(iter(sections["tracked_locations"].schema.items()))
+    assert marker.key == "tracked_location_entities"
+    assert marker.description == {"suggested_value": picked}
+    # Optional without a default: an empty picker must still submit.
+    assert marker.default is None
+    assert selector.config["domain"] == ["person", "device_tracker"]
+    assert selector.config["multiple"] is True
+
+
+def test_options_flow_cleared_people_mean_none() -> None:
+    flow = MeteoSwissRadarOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = _run(
+        flow.async_step_init(
+            {"nowcast_enabled": True, "tracked_locations": {}}
+        )
+    )
+    assert "tracked_location_entities" not in result["data"]
+    entry = _entry_with_options(result["data"])
+    assert _integration.tracked_location_entities(entry) == []
+
+
 def test_options_flow_cleared_weather_entity_means_radar_only() -> None:
     flow = MeteoSwissRadarOptionsFlow()
     flow.async_create_entry = lambda **kwargs: kwargs
