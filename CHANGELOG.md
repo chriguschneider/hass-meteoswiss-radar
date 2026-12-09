@@ -8,6 +8,10 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
+### Added
+
+- **Map can follow you.** New optional `follow_user` card option: in the Home Assistant app the radar centres on where you are and shows a marker there, in a browser it keeps showing the house. `center_entity` follows a chosen person or device for everyone instead. The house marker stays at home. Frontend only (browser reload).
+
 ## [v0.18.0] — 2026-11-18
 
 ![The card editor's new Location panel with Thun picked from the place search, and the preview map next to it centred on Thun](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/editor-location.png)

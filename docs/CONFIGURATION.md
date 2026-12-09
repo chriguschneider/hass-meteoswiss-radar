@@ -13,6 +13,12 @@ The play button cycles three states: paused → play the configured window
 | `height` | `400` | Map height in px. |
 | `zoom` | `8` | Initial zoom, in YAML clamped to 6–15 (the visual editor offers 6–14). Out-of-range values fall back to `8`. |
 | `center` | home location | `[lat, lon]` map centre, also settable in the editor's **Location** panel (place search or map). The house marker always follows the Home Assistant home location regardless of this. |
+| `follow_user` | `false` | In the Home Assistant companion app, centre the map on the `person` of the logged-in user (the person whose `user_id` matches) and show a second marker there. In a browser it does nothing, so a wall tablet keeps showing the house. |
+| `center_entity` | none | A `person`, `device_tracker` or `zone` entity the map follows for everyone, also in a browser. |
+
+**Following a position.** Which one wins: in the app, `follow_user` (the user's person) before `center_entity`; in a browser, `center_entity`; then `center`; then the Home Assistant home. A position is the entity's own `latitude`/`longitude`; else the first zone in its `in_zones` attribute that has coordinates; else, when its state is `home`, the Home Assistant home. With no position (unavailable entity, no coordinates) the card falls back to `center` or home and shows no second marker. The house marker always stays at home, and the map only re-centres when the followed coordinates change, so panning by hand sticks.
+
+**Privacy.** `center_entity` shows that position to everyone who can see the dashboard; `follow_user` shows each user only their own.
 
 ## Timeline range
 
