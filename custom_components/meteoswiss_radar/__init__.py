@@ -34,6 +34,7 @@ from .const import (
     OPT_NOWCAST_ENABLED,
     OPT_PROTECTION_MIN_HOLD,
     OPT_RAIN_THRESHOLD,
+    OPT_TRACKED_ENTITIES,
     OPT_WEATHER_ENTITY,
     PROXY_URL,
     UPSTREAM_BASE,
@@ -556,6 +557,31 @@ def forecast_weather_entity(entry: ConfigEntry) -> str | None:
     return stored.strip()
 
 
+_TRACKED_DOMAINS = ("person.", "device_tracker.")
+
+
+def tracked_location_entities(entry: ConfigEntry) -> list[str]:
+    """Return the `person` / `device_tracker` ids that get their own sensors.
+
+    Anything that is not such an entity id is dropped rather than failing the
+    setup; duplicates collapse so one entity never gets two unique-id clashes.
+    """
+    options = getattr(entry, "options", None)
+    stored = options.get(OPT_TRACKED_ENTITIES) if isinstance(options, Mapping) else None
+    if isinstance(stored, str):
+        stored = [stored]
+    if not isinstance(stored, (list, tuple)):
+        return []
+    tracked: list[str] = []
+    for value in stored:
+        if not isinstance(value, str):
+            continue
+        entity_id = value.strip()
+        if entity_id.startswith(_TRACKED_DOMAINS) and entity_id not in tracked:
+            tracked.append(entity_id)
+    return tracked
+
+
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload so toggling the option creates or removes the entities at once."""
     await hass.config_entries.async_reload(entry.entry_id)
@@ -582,31 +608,64 @@ async def _async_setup_nowcast(
     entry: ConfigEntry,
     proxy: MeteoSwissRadarProxyView,
     *,
-    latitude: float,
-    longitude: float,
+    latitude: float | None,
+    longitude: float | None,
 ) -> None:
-    """Create the location nowcast coordinator and forward entity platforms."""
+    """Create the nowcast coordinators and forward entity platforms.
+
+    One coordinator for the home location (skipped outside radar coverage),
+    plus one radar-only coordinator per tracked person/device (ADR-0013),
+    which is set up regardless of where home is.
+    """
     from .nowcast import MeteoSwissRadarNowcastCoordinator
 
-    coordinator = MeteoSwissRadarNowcastCoordinator(
-        hass,
-        proxy,
-        latitude=latitude,
-        longitude=longitude,
-        protection_min_hold_minutes=protection_min_hold_minutes(entry),
-        weather_entity_id=forecast_weather_entity(entry),
-        rain_threshold_mm_h=rain_threshold_mm_h(entry),
-    )
-    await coordinator.async_refresh()
-    if coordinator.location_in_radar_coverage is False:
-        _LOGGER.info(
-            "Home location is outside MeteoSwiss radar coverage; "
-            "local nowcast entities skipped"
+    entry_data: dict[str, object] = {}
+    threshold = rain_threshold_mm_h(entry)
+
+    if latitude is not None and longitude is not None:
+        coordinator = MeteoSwissRadarNowcastCoordinator(
+            hass,
+            proxy,
+            latitude=latitude,
+            longitude=longitude,
+            protection_min_hold_minutes=protection_min_hold_minutes(entry),
+            weather_entity_id=forecast_weather_entity(entry),
+            rain_threshold_mm_h=threshold,
         )
+        await coordinator.async_refresh()
+        if coordinator.location_in_radar_coverage is False:
+            _LOGGER.info(
+                "Home location is outside MeteoSwiss radar coverage; "
+                "home nowcast entities skipped"
+            )
+        else:
+            entry_data["nowcast_coordinator"] = coordinator
+
+    tracked: dict[str, object] = {}
+    for entity_id in tracked_location_entities(entry):
+        # Radar only, and no protection hold: there is no per-person actuator,
+        # and the weather entity forecasts home, not where the person is.
+        tracked[entity_id] = MeteoSwissRadarNowcastCoordinator(
+            hass,
+            proxy,
+            protection_min_hold_minutes=0,
+            weather_entity_id=None,
+            rain_threshold_mm_h=threshold,
+            location_entity_id=entity_id,
+        )
+    if tracked:
+        # Frames come through the proxy cache and in-flight dedup, so these
+        # refreshes share one download of each frame with the home one.
+        await asyncio.gather(
+            *(coordinator.async_refresh() for coordinator in tracked.values())
+        )
+        entry_data["tracked_coordinators"] = tracked
+
+    if not entry_data:
         return
 
     domain_data = hass.data.setdefault(DATA_NOWCAST, {})
-    domain_data[entry.entry_id] = {"nowcast_coordinator": coordinator}
+    domain_data[entry.entry_id] = entry_data
 
     try:
         await hass.config_entries.async_forward_entry_setups(
@@ -681,6 +740,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             proxy,
             latitude=location[0],
             longitude=location[1],
+        )
+    elif tracked_location_entities(entry):
+        _LOGGER.debug("Home location unavailable; home nowcast entities skipped")
+        await _async_setup_nowcast(
+            hass, entry, proxy, latitude=None, longitude=None
         )
     else:
         _LOGGER.debug("Home location unavailable; local nowcast entities skipped")

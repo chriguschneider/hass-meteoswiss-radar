@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -39,28 +41,145 @@ FORECAST_PADDING = timedelta(minutes=DEFAULT_DRY_WINDOW_MINUTES)
 MEASUREMENT_MAX_AGE = timedelta(minutes=15)
 MAX_CONCURRENT_FRAME_FETCHES = 6
 
+# Tracked people (#273, ADR-0013). A GPS fix older than this, or less accurate
+# than GPS_MAX_ACCURACY_M, says where someone was, not where they are; a rain
+# warning for that place is worse than none. Zone positions have no age limit:
+# a router tracker reports "home" without coordinates and can sit unchanged for
+# a day while the person really is at home. Values decided by the owner in #265.
+LOCATION_MAX_AGE = timedelta(hours=3)
+GPS_MAX_ACCURACY_M = 1000.0
+# A move this far between two evaluations starts a fresh event history: an
+# ACTIVE event at the old place must not survive at the new one (#273).
+POSITION_JUMP_KM = 2.0
+
+LOCATION_SOURCE_GPS = "gps"
+LOCATION_SOURCE_ZONE = "zone"
+LOCATION_SOURCE_NONE = "none"
+
+_UNUSABLE_STATES = ("unavailable", "unknown")
+
+
+@dataclass(frozen=True, slots=True)
+class TrackedPosition:
+    """Where a tracked person/device is, and how that was decided."""
+
+    latitude: float
+    longitude: float
+    source: str
+    age: timedelta | None = None
+
+
+def _finite_coordinate(value: Any, limit: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or not -limit <= value <= limit:
+        return None
+    return float(value)
+
+
+def _state_coordinates(state: Any) -> tuple[float, float] | None:
+    attributes = getattr(state, "attributes", None) or {}
+    latitude = _finite_coordinate(attributes.get("latitude"), 90.0)
+    longitude = _finite_coordinate(attributes.get("longitude"), 180.0)
+    if latitude is None or longitude is None:
+        return None
+    return latitude, longitude
+
+
+def _last_reported(state: Any) -> datetime | None:
+    # `last_reported` exists from HA 2024.3 (the floor is 2024.7); keep
+    # `last_updated` as the fallback for stub/older state objects.
+    value = getattr(state, "last_reported", None) or getattr(
+        state, "last_updated", None
+    )
+    return value if isinstance(value, datetime) else None
+
+
+def resolve_tracked_position(
+    states: Any, entity_id: str, now: datetime
+) -> TrackedPosition | None:
+    """Resolve the current position of a `person` / `device_tracker` entity.
+
+    `states` is the state machine (anything with `.get(entity_id)`). Order, as
+    decided in #273: an unusable state gives nothing; own coordinates win, but
+    a GPS reporter must be accurate and recent; otherwise the centre of the
+    first known zone the entity is in. Never the integration's home location.
+    """
+
+    state = states.get(entity_id)
+    if state is None or state.state in _UNUSABLE_STATES:
+        return None
+
+    coordinates = _state_coordinates(state)
+    if coordinates is not None:
+        reporter = state
+        source_id = state.attributes.get("source")
+        if entity_id.startswith("person.") and isinstance(source_id, str):
+            reporter = states.get(source_id) or state
+        reported = _last_reported(reporter)
+        age = max(now - reported, timedelta(0)) if reported is not None else None
+        # Own coordinates from a non-GPS reporter are used without the GPS
+        # limits (#273); they are still reported as "gps" -- the attribute
+        # distinguishes the device's own fix from a zone centre.
+        if reporter.attributes.get("source_type") != LOCATION_SOURCE_GPS:
+            return TrackedPosition(*coordinates, source=LOCATION_SOURCE_GPS, age=age)
+        accuracy = state.attributes.get("gps_accuracy")
+        if (
+            not isinstance(accuracy, bool)
+            and isinstance(accuracy, (int, float))
+            and accuracy > GPS_MAX_ACCURACY_M
+        ):
+            return None
+        if age is None or age > LOCATION_MAX_AGE:
+            return None
+        return TrackedPosition(*coordinates, source=LOCATION_SOURCE_GPS, age=age)
+
+    zones = state.attributes.get("in_zones")
+    if zones is None:
+        # `in_zones` is newer than the 2024.7 floor; there, "home" is the one
+        # zone a coordinate-less tracker can name.
+        zones = ["zone.home"] if state.state == "home" else []
+    if not isinstance(zones, (list, tuple)):
+        return None
+    for zone_id in zones:
+        if not isinstance(zone_id, str):
+            continue
+        zone_coordinates = _state_coordinates(states.get(zone_id))
+        if zone_coordinates is not None:
+            return TrackedPosition(*zone_coordinates, source=LOCATION_SOURCE_ZONE)
+    return None
+
 
 class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
-    """Evaluate RZC/INCA frames at the Home Assistant location."""
+    """Evaluate RZC/INCA frames at the Home Assistant or a tracked location."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         proxy: MeteoSwissRadarProxyView,
-        latitude: float,
-        longitude: float,
+        latitude: float | None = None,
+        longitude: float | None = None,
         protection_min_hold_minutes: int = DEFAULT_PROTECTION_MIN_HOLD_MINUTES,
         weather_entity_id: str | None = None,
         rain_threshold_mm_h: float = DEFAULT_RAIN_THRESHOLD_MM_H,
+        location_entity_id: str | None = None,
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_nowcast",
+            name=(
+                f"{DOMAIN}_nowcast_{location_entity_id}"
+                if location_entity_id
+                else f"{DOMAIN}_nowcast"
+            ),
             update_interval=UPDATE_INTERVAL,
         )
         self._proxy = proxy
-        self._x_km, self._y_km = wgs84_to_grid_km(latitude, longitude)
+        self.location_entity_id = location_entity_id or None
+        self._x_km: float | None = None
+        self._y_km: float | None = None
+        if latitude is not None and longitude is not None:
+            self._x_km, self._y_km = wgs84_to_grid_km(latitude, longitude)
         self._protection_min_hold_minutes = protection_min_hold_minutes
         self._weather_entity_id = weather_entity_id or None
         self.rain_threshold_mm_h = rain_threshold_mm_h
@@ -68,10 +187,62 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
         self.manifest_generated_at: datetime | None = None
         self.frame_failures = 0
         self.location_in_radar_coverage: bool | None = None
+        # Tracked locations only: how the position was found, and the grid
+        # point of the last evaluation (for the jump reset). Never exposed.
+        self.location_source = LOCATION_SOURCE_NONE
+        self.location_age_minutes: int | None = None
+        self._evaluated_point: tuple[float, float] | None = None
+
+    def _resolve_tracked_point(self, now: datetime) -> RainNowcast | None:
+        """Move the grid point to the tracked entity; return a result to use as is.
+
+        Returns an UNKNOWN nowcast when there is no position, None when the
+        update should go on at the new point. Also decides whether the event
+        history (`previous`) still applies there.
+        """
+
+        position = resolve_tracked_position(
+            self.hass.states, self.location_entity_id, now
+        )
+        if position is None:
+            _LOGGER.debug("No usable position for %s", self.location_entity_id)
+            self.location_source = LOCATION_SOURCE_NONE
+            self.location_age_minutes = None
+            self._x_km = self._y_km = None
+            self._evaluated_point = None
+            return _unknown_nowcast(now)
+
+        self.location_source = position.source
+        self.location_age_minutes = (
+            int(position.age.total_seconds() // 60)
+            if position.age is not None
+            else None
+        )
+        self._x_km, self._y_km = wgs84_to_grid_km(
+            position.latitude, position.longitude
+        )
+        return None
+
+    def _previous_for_point(self) -> RainNowcast | None:
+        """The last result, unless it was computed somewhere else."""
+        if self.location_entity_id is None:
+            return self.data
+        last = self._evaluated_point
+        if last is None or math.hypot(
+            self._x_km - last[0], self._y_km - last[1]
+        ) >= POSITION_JUMP_KM:
+            return None
+        return self.data
 
     async def _async_update_data(self) -> RainNowcast:
         self.location_in_radar_coverage = None
         now = datetime.now(UTC)
+        if self.location_entity_id is not None:
+            unresolved = self._resolve_tracked_point(now)
+            if unresolved is not None:
+                self.frame_failures = 0
+                return unresolved
+        previous = self._previous_for_point()
         try:
             versions = await self._proxy.async_get_json(
                 "product/output/versions.json"
@@ -138,7 +309,7 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
             now=now,
             measurement=measurement,
             forecast_samples=forecast_samples,
-            previous=self.data,
+            previous=previous,
             protection_min_hold_minutes=self._protection_min_hold_minutes,
         )
 
@@ -178,11 +349,17 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
                 now=now,
                 measurement=measurement,
                 forecast_samples=forecast_samples,
-                previous=self.data,
+                previous=previous,
                 protection_min_hold_minutes=self._protection_min_hold_minutes,
             )
 
         self.frame_failures = failures
+        if self.location_entity_id is not None:
+            self._evaluated_point = (self._x_km, self._y_km)
+            if self.location_in_radar_coverage is False:
+                # An event carried over from inside coverage would otherwise
+                # stay ACTIVE on frames that cannot see the place at all.
+                return _unknown_nowcast(now)
         return combine_next_rain(
             raw,
             now,
@@ -303,6 +480,18 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
             measurement = samples[0]
             offset = 1
         return measurement, samples[offset:], failures
+
+
+def _unknown_nowcast(now: datetime) -> RainNowcast:
+    """The state machine's own answer to "no data at all": UNKNOWN, no hold."""
+    return evaluate_nowcast(
+        now=now,
+        measurement=None,
+        forecast_samples=[],
+        previous=None,
+        protection_min_hold_minutes=0,
+    )
+
 
 def _flatten_pictures(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     pictures: list[dict[str, Any]] = []

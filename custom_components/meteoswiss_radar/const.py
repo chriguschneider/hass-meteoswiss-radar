@@ -22,6 +22,10 @@ OPT_PROTECTION_MIN_HOLD = "protection_min_hold_minutes"
 # own horizon. Empty means radar only (ADR-0010).
 OPT_WEATHER_ENTITY = "weather_entity_id"
 
+# `person` / `device_tracker` entities that get their own radar-only rain
+# sensors, evaluated where they are (#273, ADR-0013). Empty means none.
+OPT_TRACKED_ENTITIES = "tracked_location_entities"
+
 # Keep in sync with manifest.json and the card's CARD_VERSION.
 VERSION = "0.18.0"
 

@@ -51,6 +51,16 @@
             "data_description": {
               "weather_entity_id": "Il sensore indica quale fonte ha risposto: radar o previsione. Vuoto = solo radar."
             }
+          },
+          "tracked_locations": {
+            "name": "La pioggia dove sei",
+            "description": "Scegli persone o telefoni: ognuno riceve i propri sensori «Pioggia tra» e «Stato pioggia», letti dal radar alla posizione attuale ogni 5 min. Solo radar; la protezione pioggia resta un sensore per casa.",
+            "data": {
+              "tracked_location_entities": "Persone e dispositivi"
+            },
+            "data_description": {
+              "tracked_location_entities": "Usa la posizione GPS (precisa entro 1 km, al massimo di 3 h fa) o la zona in cui si trovano. Senza una posizione utilizzabile i sensori indicano sconosciuto."
+            }
           }
         }
       }
@@ -83,6 +93,18 @@
       },
       "expected_dry_from": {
         "name": "Di nuovo asciutto previsto da"
+      },
+      "tracked_nowcast_status": {
+        "name": "Stato pioggia ({name})",
+        "state": {
+          "dry": "Asciutto",
+          "approaching": "Pioggia in arrivo",
+          "active": "Sta piovendo",
+          "unknown": "Nessun dato"
+        }
+      },
+      "tracked_rain_in": {
+        "name": "Pioggia tra ({name})"
       }
     },
     "binary_sensor": {
