@@ -1693,6 +1693,58 @@ def test_setup_registers_one_options_update_listener(
     assert entry.add_update_listener.call_count == 1
 
 
+def _unique_id_entry(unique_id: str):
+    entry = MagicMock()
+    entry.domain = "sensor"
+    entry.unique_id = unique_id
+    entry.entity_id = f"sensor.{unique_id}"
+    return entry
+
+
+def _stale_cleanup_setup(options: dict, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Run setup against a registry holding home + tracked sensors A and B."""
+    prefix = f"{_integration.DOMAIN}_entry-197_"
+    ids = [
+        f"{prefix}{key}"
+        for key in ("nowcast_status", "rain_in", "next_rain", "expected_dry_from")
+    ] + [
+        f"{prefix}{tracked}_{key}"
+        for tracked in ("person.a", "device_tracker.b")
+        for key in ("nowcast_status", "rain_in")
+    ]
+    registry = _registry_stub()
+    registry.entries = [_unique_id_entry(uid) for uid in ids]
+    removed: list[str] = []
+    registry.async_remove = removed.append
+    _setup_and_record(
+        _hass_in_switzerland(), _entry_with_options(options), monkeypatch
+    )
+    return [entity_id.removeprefix("sensor.") for entity_id in removed]
+
+
+def test_removed_tracked_entity_loses_its_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    removed = _stale_cleanup_setup(
+        {"nowcast_enabled": True, "tracked_location_entities": ["person.a"]},
+        monkeypatch,
+    )
+    prefix = f"{_integration.DOMAIN}_entry-197_device_tracker.b_"
+    assert sorted(removed) == [f"{prefix}nowcast_status", f"{prefix}rain_in"]
+
+
+def test_empty_tracked_option_removes_all_tracked_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    removed = _stale_cleanup_setup({"nowcast_enabled": True}, monkeypatch)
+    assert len(removed) == 4
+    assert all("person." in r or "device_tracker." in r for r in removed)
+
+
+def test_nowcast_disabled_removes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _stale_cleanup_setup({"nowcast_enabled": False}, monkeypatch) == []
+
+
 def test_options_flow_resolves_entry_via_handler() -> None:
     """The options form must resolve the entry from `self.handler`, not
     `self.config_entry`.

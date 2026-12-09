@@ -228,7 +228,8 @@ Without a position, or outside radar coverage, both sensors read `unknown`;
 they never fall back to the home location. A move of 2 km or more starts a
 fresh event history. The status sensor's attributes say how the position was
 found, never where: `location_source` (`gps`, `zone` or `none`) and
-`location_age_minutes` (for `gps` only).
+`location_age_minutes` (for `gps` only). Removing a person or tracker from the
+list removes their two sensors from the entity registry on the next reload.
 
 These sensors are radar only: the weather entity forecasts home, so there is no
 *Next rain* beyond the radar's horizon, and there is no protection binary

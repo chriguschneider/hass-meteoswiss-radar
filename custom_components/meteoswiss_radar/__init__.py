@@ -582,6 +582,38 @@ def tracked_location_entities(entry: ConfigEntry) -> list[str]:
     return tracked
 
 
+_TRACKED_KEYS = ("nowcast_status", "rain_in")
+
+
+def _remove_stale_tracked_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop registry entries of tracked sensors whose entity left the option.
+
+    Unique ids are `{DOMAIN}_{entry_id}_{tracked_entity_id}_{key}`; home
+    entities have no entity id there, so they never match. Running on every
+    setup also cleans up entries orphaned before this existed.
+    """
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    prefix = f"{DOMAIN}_{entry.entry_id}_"
+    current = set(tracked_location_entities(entry))
+    for registry_entry in list(
+        er.async_entries_for_config_entry(registry, entry.entry_id)
+    ):
+        unique_id = getattr(registry_entry, "unique_id", None)
+        if not isinstance(unique_id, str) or not unique_id.startswith(prefix):
+            continue
+        rest = unique_id[len(prefix) :]
+        if not rest.startswith(_TRACKED_DOMAINS):
+            continue
+        for key in _TRACKED_KEYS:
+            suffix = f"_{key}"
+            if rest.endswith(suffix):
+                if rest[: -len(suffix)] not in current:
+                    registry.async_remove(registry_entry.entity_id)
+                break
+
+
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload so toggling the option creates or removes the entities at once."""
     await hass.config_entries.async_reload(entry.entry_id)
@@ -731,7 +763,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # again, so a real reload re-registers exactly one.
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
-    if not nowcast_entities_enabled(hass, entry):
+    enabled = nowcast_entities_enabled(hass, entry)
+    if enabled:
+        # Before the platforms are forwarded, and decided above so that the
+        # removal cannot flip the registry-based "enabled" fallback.
+        _remove_stale_tracked_entities(hass, entry)
+
+    if not enabled:
         _LOGGER.debug("Local nowcast entities are disabled for this entry")
     elif (location := _home_location(hass)) is not None:
         await _async_setup_nowcast(
