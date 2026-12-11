@@ -132,6 +132,37 @@ forecast adds nothing.
 Entity IDs follow the language active when they were first created. The long
 form, with every attribute, is in [`LOCAL_NOWCAST.md`](LOCAL_NOWCAST.md).
 
+### Rain where you are
+
+Under *Rain where you are* in the same dialog you can pick `person` or
+`device_tracker` entities. Each gets its own *Rain status (Name)* and *Rain in
+(Name)* sensor, read from the radar wherever that person or phone is, every 5
+minutes. They use a GPS position (accurate to 1 km, at most 3 hours old) or the
+centre of the zone the person is in; without a usable position, or outside
+radar coverage, both read `unknown`. They are radar only and never fall back to
+your home location. The home sensors and rain protection stay as they are.
+
+Ready for your own notification, e.g. rain within 20 minutes while Alice is out:
+
+```yaml
+automation:
+  - alias: "Rain warning for Alice"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.meteoswiss_radar_rain_in_alice
+        below: 20
+    conditions:
+      - condition: state
+        entity_id: person.alice
+        state: not_home
+    actions:
+      - action: notify.mobile_app_alice_phone
+        data:
+          message: >-
+            Rain in {{ states('sensor.meteoswiss_radar_rain_in_alice') }} min
+            where you are.
+```
+
 ## Works together
 
 This integration, [MeteoSwiss Weather](https://github.com/chriguschneider/hass-meteoswiss-weather)

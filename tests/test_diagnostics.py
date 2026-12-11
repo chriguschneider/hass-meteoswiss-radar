@@ -104,3 +104,52 @@ def test_location_never_leaks():
     assert "zone.home" not in dump
     assert "example.invalid" not in dump
     assert result["entry"]["options"]["weather_entity_id"] == "weather.home"
+
+
+# Synthetic on purpose: a recognisable person position that must never appear.
+PERSON_LAT, PERSON_LON = 47.12345, 8.67891
+
+
+def test_tracked_people_leak_neither_position_nor_name():
+    tracked = SimpleNamespace(
+        data=_nowcast(),
+        last_update_success=True,
+        location_entity_id="person.alice",
+        location_source="gps",
+        location_age_minutes=4,
+        location_in_radar_coverage=True,
+        frame_failures=0,
+        # Internal state that holds the position; must stay internal.
+        _x_km=612.3456,
+        _y_km=187.6543,
+        _evaluated_point=(612.3456, 187.6543),
+        latitude=PERSON_LAT,
+        longitude=PERSON_LON,
+    )
+    hass = _hass()
+    hass.data[DATA_NOWCAST] = {
+        "eid": {"tracked_coordinators": {"person.alice": tracked}}
+    }
+    options = {"tracked_location_entities": ["person.alice"]}
+    result = _run(hass, _entry(options), True)
+    dump = json.dumps(result)
+    for secret in (PERSON_LAT, PERSON_LON, 612.3456, 187.6543, LAT, LON):
+        assert str(secret) not in dump
+    assert "alice" not in dump
+    assert result["nowcast"] is None  # no home coordinator
+    assert result["tracked_locations"] == [
+        {
+            "last_update_success": True,
+            "location_source": "gps",
+            "location_age_minutes": 4,
+            "location_in_radar_coverage": True,
+            "frame_failures": 0,
+            "status": "approaching",
+            "lead_time_minutes": 10,
+        }
+    ]
+
+
+def test_no_tracked_people_is_an_empty_list():
+    result = _run(_hass(), _entry({}), False)
+    assert result["tracked_locations"] == []

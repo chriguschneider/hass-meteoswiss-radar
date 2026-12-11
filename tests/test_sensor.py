@@ -6,21 +6,30 @@ sys.modules is patched by importing stubs_ha before importing the component.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pytest
 
 import tests.stubs_ha  # noqa: F401  (side-effect: registers sys.modules stubs)
 
+from custom_components.meteoswiss_radar.const import DATA_NOWCAST
 from custom_components.meteoswiss_radar.nowcast_core import (
     RainNowcast,
     RainStatus,
 )
 from custom_components.meteoswiss_radar.sensor import (
     SENSORS,
+    TRACKED_SENSORS,
     MeteoSwissRadarNowcastSensor,
     MeteoSwissRadarNowcastSensorDescription,
+    MeteoSwissRadarTrackedNowcastSensor,
+    _tracked_name,
+    async_setup_entry,
 )
 
 
@@ -327,3 +336,135 @@ def test_rain_in_has_no_state_class() -> None:
     description = next(d for d in SENSORS if d.key == "rain_in")
 
     assert description.state_class is None
+
+
+# ---------------------------------------------------------------------------
+# Tests: tracked person/device sensors (#273, ADR-0013)
+# ---------------------------------------------------------------------------
+
+
+def _tracked_coordinator(
+    entity_id: str = "person.alice",
+    data: RainNowcast | None = None,
+    source: str = "gps",
+    age: int | None = 12,
+) -> MagicMock:
+    coordinator = MagicMock()
+    coordinator.location_entity_id = entity_id
+    coordinator.data = data
+    coordinator.location_source = source
+    coordinator.location_age_minutes = age
+    # Present on the coordinator; must never reach an entity attribute.
+    coordinator._x_km, coordinator._y_km = 600.0, 200.0
+    return coordinator
+
+
+def _tracked(key: str, coordinator: MagicMock, name: str = "Alice"):
+    description = next(d for d in TRACKED_SENSORS if d.key == key)
+    return MeteoSwissRadarTrackedNowcastSensor(
+        coordinator, _make_entry("e1"), description, name
+    )
+
+
+def test_tracked_sensors_are_status_and_rain_in() -> None:
+    assert [d.key for d in TRACKED_SENSORS] == ["nowcast_status", "rain_in"]
+    assert all(d.entity_registry_enabled_default for d in TRACKED_SENSORS)
+
+
+def test_tracked_unique_ids_and_placeholder_names_per_entity() -> None:
+    ids = set()
+    for entity_id, name in (("person.alice", "Alice"), ("device_tracker.p", "P")):
+        coordinator = _tracked_coordinator(entity_id)
+        for description in TRACKED_SENSORS:
+            sensor = _tracked(description.key, coordinator, name)
+            assert sensor._attr_unique_id == (
+                f"meteoswiss_radar_e1_{entity_id}_{description.key}"
+            )
+            assert sensor._attr_translation_placeholders == {"name": name}
+            ids.add(sensor._attr_unique_id)
+    home_ids = {
+        _make_sensor(d, entry=_make_entry("e1"))._attr_unique_id for d in SENSORS
+    }
+    assert len(ids) == 4
+    assert not ids & home_ids
+
+
+def test_tracked_status_attributes_say_how_not_where() -> None:
+    coordinator = _tracked_coordinator(
+        data=_make_nowcast(status=RainStatus.APPROACHING, lead_time_minutes=15)
+    )
+    status = _tracked("nowcast_status", coordinator)
+    assert status._attr_native_value == "approaching"
+    attrs = status._attr_extra_state_attributes
+    assert attrs == {"location_source": "gps", "location_age_minutes": 12}
+    assert _tracked("rain_in", coordinator)._attr_native_value == 15
+
+
+@pytest.mark.parametrize("source", ["zone", "none"])
+def test_tracked_age_is_only_set_for_gps(source: str) -> None:
+    coordinator = _tracked_coordinator(data=_make_nowcast(), source=source, age=5)
+    attrs = _tracked("nowcast_status", coordinator)._attr_extra_state_attributes
+    assert attrs == {"location_source": source, "location_age_minutes": None}
+
+
+def test_tracked_sensors_read_unknown_without_position() -> None:
+    coordinator = _tracked_coordinator(
+        data=_make_nowcast(status=RainStatus.UNKNOWN), source="none", age=None
+    )
+    assert _tracked("nowcast_status", coordinator)._attr_native_value == "unknown"
+    assert _tracked("rain_in", coordinator)._attr_native_value is None
+
+
+def test_tracked_sensor_updates_from_coordinator() -> None:
+    coordinator = _tracked_coordinator(data=_make_nowcast())
+    sensor = _tracked("nowcast_status", coordinator)
+    coordinator.data = _make_nowcast(status=RainStatus.ACTIVE)
+    coordinator.location_source = "zone"
+    sensor._handle_coordinator_update()
+    assert sensor._attr_native_value == "active"
+    assert sensor._attr_extra_state_attributes["location_source"] == "zone"
+
+
+def test_tracked_translations_carry_the_name_placeholder() -> None:
+    root = pathlib.Path(__file__).resolve().parents[1]
+    base = root / "custom_components" / "meteoswiss_radar"
+    expected = {s.value for s in RainStatus}
+    for name in ("strings.json", *(f"translations/{lang}.json"
+                                   for lang in ("de", "en", "fr", "it"))):
+        sensors = json.loads((base / name).read_text(encoding="utf-8"))[
+            "entity"
+        ]["sensor"]
+        for key in ("tracked_nowcast_status", "tracked_rain_in"):
+            assert "{name}" in sensors[key]["name"], f"{name}: {key}"
+        assert set(sensors["tracked_nowcast_status"]["state"]) == expected
+
+
+def test_setup_adds_tracked_sensors_without_a_home_coordinator() -> None:
+    coordinator = _tracked_coordinator("person.alice")
+    hass = MagicMock()
+    hass.data = {DATA_NOWCAST: {"e1": {
+        "tracked_coordinators": {"person.alice": coordinator}
+    }}}
+    hass.states.get.return_value = SimpleNamespace(name="Alice")
+    added: list = []
+    asyncio.run(async_setup_entry(hass, _make_entry("e1"), added.extend))
+    assert [type(e) for e in added] == [MeteoSwissRadarTrackedNowcastSensor] * 2
+    assert added[0]._attr_translation_placeholders == {"name": "Alice"}
+
+
+def test_setup_falls_back_to_object_id_for_the_name() -> None:
+    hass = MagicMock()
+    hass.states.get.return_value = None
+    assert _tracked_name(hass, "person.alice") == "alice"
+
+
+def test_setup_with_home_and_people_adds_both() -> None:
+    hass = MagicMock()
+    hass.data = {DATA_NOWCAST: {"e1": {
+        "nowcast_coordinator": _make_coordinator(_make_nowcast()),
+        "tracked_coordinators": {"person.alice": _tracked_coordinator()},
+    }}}
+    hass.states.get.return_value = SimpleNamespace(name="Alice")
+    added: list = []
+    asyncio.run(async_setup_entry(hass, _make_entry("e1"), added.extend))
+    assert len(added) == len(SENSORS) + len(TRACKED_SENSORS)

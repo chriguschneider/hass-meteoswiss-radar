@@ -51,6 +51,16 @@
             "data_description": {
               "weather_entity_id": "Der Sensor zeigt, welche Quelle geantwortet hat: Radar oder Prognose. Leer = nur Radar."
             }
+          },
+          "tracked_locations": {
+            "name": "Regen dort, wo du bist",
+            "description": "Wähle Personen oder Handys: Jede erhält eigene Sensoren «Regen in» und «Regenstatus», alle 5 Min. aus dem Radar an ihrer aktuellen Position gelesen. Nur Radar; der Regenschutz bleibt ein Sensor für zu Hause.",
+            "data": {
+              "tracked_location_entities": "Personen und Geräte"
+            },
+            "data_description": {
+              "tracked_location_entities": "Nutzt die GPS-Position (auf 1 km genau, höchstens 3 h alt) oder die Zone, in der sie sich befinden. Ohne brauchbare Position zeigen die Sensoren unbekannt."
+            }
           }
         }
       }
@@ -83,6 +93,18 @@
       },
       "expected_dry_from": {
         "name": "Voraussichtlich trocken ab"
+      },
+      "tracked_nowcast_status": {
+        "name": "Regenstatus ({name})",
+        "state": {
+          "dry": "Trocken",
+          "approaching": "Regen zieht auf",
+          "active": "Es regnet",
+          "unknown": "Keine Daten"
+        }
+      },
+      "tracked_rain_in": {
+        "name": "Regen in ({name})"
       }
     },
     "binary_sensor": {

@@ -19,9 +19,13 @@ async def async_setup_entry(
 ) -> None:
     """Set up the local rain protection entity."""
 
-    coordinator: MeteoSwissRadarNowcastCoordinator = hass.data[DATA_NOWCAST][
+    # Absent when home is outside radar coverage but tracked people are set
+    # up; rain protection is a home-only signal (ADR-0013).
+    coordinator: MeteoSwissRadarNowcastCoordinator | None = hass.data[DATA_NOWCAST][
         entry.entry_id
-    ]["nowcast_coordinator"]
+    ].get("nowcast_coordinator")
+    if coordinator is None:
+        return
     async_add_entities([MeteoSwissRadarRainProtectionBinarySensor(coordinator, entry)])
 
 

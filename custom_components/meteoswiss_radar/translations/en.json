@@ -51,6 +51,16 @@
             "data_description": {
               "weather_entity_id": "The sensor shows which source answered: radar or forecast. Empty = radar only."
             }
+          },
+          "tracked_locations": {
+            "name": "Rain where you are",
+            "description": "Pick people or phones: each gets its own \"Rain in\" and \"Rain status\" sensor, read from the radar at their current position every 5 min. Radar only; rain protection stays a home sensor.",
+            "data": {
+              "tracked_location_entities": "People and devices"
+            },
+            "data_description": {
+              "tracked_location_entities": "Uses the GPS position (accurate to 1 km, at most 3 h old) or the zone they are in. Without a usable position the sensors read unknown."
+            }
           }
         }
       }
@@ -83,6 +93,18 @@
       },
       "expected_dry_from": {
         "name": "Expected dry again from"
+      },
+      "tracked_nowcast_status": {
+        "name": "Rain status ({name})",
+        "state": {
+          "dry": "Dry",
+          "approaching": "Rain approaching",
+          "active": "Raining",
+          "unknown": "No data"
+        }
+      },
+      "tracked_rain_in": {
+        "name": "Rain in ({name})"
       }
     },
     "binary_sensor": {

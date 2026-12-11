@@ -11,6 +11,11 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 ### Added
 
 - **Map can follow you.** New optional `follow_user` card option: in the Home Assistant app the radar centres on where you are and shows a marker there, in a browser it keeps showing the house. `center_entity` follows a chosen person or device for everyone instead. The house marker stays at home. Frontend only (browser reload).
+- **Rain warning where you are.** Pick people or phones in the nowcast options and each gets its own *Rain in* and *Rain status* sensor that follows them, ready for your own notification automation. Home sensors and rain protection are unchanged. Requires restart.
+
+### Under the hood
+
+- ADR-0013: one radar-only coordinator per tracked entity, sharing the proxy cache; positions never appear in attributes, logs or diagnostics.
 
 ## [v0.18.0] — 2026-11-18
 

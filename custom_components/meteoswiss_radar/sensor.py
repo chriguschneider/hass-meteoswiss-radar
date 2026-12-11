@@ -79,6 +79,37 @@ SENSORS: Final = (
 )
 
 
+# Per tracked person/device (ADR-0013): only the two sensors an automation
+# needs. Rain in is on by default here -- it is the reason to add a person.
+TRACKED_SENSORS: Final = (
+    MeteoSwissRadarNowcastSensorDescription(
+        key="nowcast_status",
+        translation_key="tracked_nowcast_status",
+        icon="mdi:weather-rainy",
+        device_class=SensorDeviceClass.ENUM,
+        options=[status.value for status in RainStatus],
+        value="status",
+    ),
+    MeteoSwissRadarNowcastSensorDescription(
+        key="rain_in",
+        translation_key="tracked_rain_in",
+        icon="mdi:timer-sand",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value="lead_time_minutes",
+    ),
+)
+
+
+def _device_info(entry: ConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name="MeteoSwiss Radar",
+        manufacturer="MeteoSwiss",
+        model="Radar / INCA nowcast",
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -86,13 +117,32 @@ async def async_setup_entry(
 ) -> None:
     """Set up MeteoSwiss Radar nowcast sensors."""
 
-    coordinator: MeteoSwissRadarNowcastCoordinator = hass.data[DATA_NOWCAST][
-        entry.entry_id
-    ]["nowcast_coordinator"]
-    async_add_entities(
-        MeteoSwissRadarNowcastSensor(coordinator, entry, description)
-        for description in SENSORS
+    entry_data = hass.data[DATA_NOWCAST][entry.entry_id]
+    entities: list[SensorEntity] = []
+    coordinator: MeteoSwissRadarNowcastCoordinator | None = entry_data.get(
+        "nowcast_coordinator"
     )
+    if coordinator is not None:
+        entities.extend(
+            MeteoSwissRadarNowcastSensor(coordinator, entry, description)
+            for description in SENSORS
+        )
+    for entity_id, tracked in (entry_data.get("tracked_coordinators") or {}).items():
+        name = _tracked_name(hass, entity_id)
+        entities.extend(
+            MeteoSwissRadarTrackedNowcastSensor(tracked, entry, description, name)
+            for description in TRACKED_SENSORS
+        )
+    async_add_entities(entities)
+
+
+def _tracked_name(hass: HomeAssistant, entity_id: str) -> str:
+    """The tracked entity's friendly name, or its object id as a fallback."""
+    state = hass.states.get(entity_id)
+    name = getattr(state, "name", None) if state is not None else None
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return entity_id.split(".", 1)[-1]
 
 
 class MeteoSwissRadarNowcastSensor(
@@ -112,12 +162,7 @@ class MeteoSwissRadarNowcastSensor(
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.entry_id)},
-            name="MeteoSwiss Radar",
-            manufacturer="MeteoSwiss",
-            model="Radar / INCA nowcast",
-        )
+        self._attr_device_info = _device_info(entry)
         self._update_value()
 
     @callback
@@ -189,6 +234,57 @@ class MeteoSwissRadarNowcastSensor(
                 ),
                 "frame_failures": self.coordinator.frame_failures,
             }
+
+
+class MeteoSwissRadarTrackedNowcastSensor(
+    CoordinatorEntity[MeteoSwissRadarNowcastCoordinator], SensorEntity
+):
+    """Rain status / countdown where a tracked person or device is.
+
+    Deliberately carries no coordinates: the attributes say how the position
+    was found, never where it is (ADR-0013).
+    """
+
+    entity_description: MeteoSwissRadarNowcastSensorDescription
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: MeteoSwissRadarNowcastCoordinator,
+        entry: ConfigEntry,
+        description: MeteoSwissRadarNowcastSensorDescription,
+        tracked_name: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        tracked_id = coordinator.location_entity_id
+        self._attr_unique_id = (
+            f"{DOMAIN}_{entry.entry_id}_{tracked_id}_{description.key}"
+        )
+        self._attr_translation_placeholders = {"name": tracked_name}
+        self._attr_device_info = _device_info(entry)
+        self._update_value()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update_value()
+        super()._handle_coordinator_update()
+
+    def _update_value(self) -> None:
+        data = self.coordinator.data
+        value = None if data is None else getattr(data, self.entity_description.value)
+        if isinstance(value, RainStatus):
+            value = value.value
+        self._attr_native_value = value
+        if self.entity_description.key != "nowcast_status":
+            return
+        source = self.coordinator.location_source
+        self._attr_extra_state_attributes = {
+            "location_source": source,
+            "location_age_minutes": (
+                self.coordinator.location_age_minutes if source == "gps" else None
+            ),
+        }
 
 
 def _time_zone(name: object) -> tzinfo:
