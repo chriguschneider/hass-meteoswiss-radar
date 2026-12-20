@@ -54,12 +54,12 @@
           },
           "tracked_locations": {
             "name": "Rain where you are",
-            "description": "Pick people or phones: each gets its own \"Rain in\" and \"Rain status\" sensor, read from the radar at their current position every 5 min. Radar only; rain protection stays a home sensor.",
+            "description": "Pick people or phones: each gets its own \"Rain in\" and \"Rain status\" sensor, read from the radar at their current position every 5 min. Needs \"Rain sensors for my home\" switched on. Radar only; rain protection stays a home sensor.",
             "data": {
               "tracked_location_entities": "People and devices"
             },
             "data_description": {
-              "tracked_location_entities": "Uses the GPS position (accurate to 1 km, at most 3 h old) or the zone they are in. Without a usable position the sensors read unknown."
+              "tracked_location_entities": "Uses the GPS position (accurate to 1 km, at most 3 h old) or the zone they are in. Without a usable position the sensors show no data."
             }
           }
         }

@@ -54,12 +54,12 @@
           },
           "tracked_locations": {
             "name": "Regen dort, wo du bist",
-            "description": "Wähle Personen oder Handys: Jede erhält eigene Sensoren «Regen in» und «Regenstatus», alle 5 Min. aus dem Radar an ihrer aktuellen Position gelesen. Nur Radar; der Regenschutz bleibt ein Sensor für zu Hause.",
+            "description": "Wähle Personen oder Handys: Jede erhält eigene Sensoren «Regen in» und «Regenstatus», alle 5 Min. aus dem Radar an ihrer aktuellen Position gelesen. Braucht eingeschaltete «Regensensoren für meinen Standort». Nur Radar; der Regenschutz bleibt ein Sensor für zu Hause.",
             "data": {
               "tracked_location_entities": "Personen und Geräte"
             },
             "data_description": {
-              "tracked_location_entities": "Nutzt die GPS-Position (auf 1 km genau, höchstens 3 h alt) oder die Zone, in der sie sich befinden. Ohne brauchbare Position zeigen die Sensoren unbekannt."
+              "tracked_location_entities": "Nutzt die GPS-Position (auf 1 km genau, höchstens 3 h alt) oder die Zone, in der sie sich befinden. Ohne brauchbare Position zeigen die Sensoren keine Daten."
             }
           }
         }
