@@ -27,7 +27,7 @@ OPT_WEATHER_ENTITY = "weather_entity_id"
 OPT_TRACKED_ENTITIES = "tracked_location_entities"
 
 # Keep in sync with manifest.json and the card's CARD_VERSION.
-VERSION = "0.18.0"
+VERSION = "0.19.0-beta.1"
 
 UPSTREAM_BASE = "https://www.meteoschweiz.admin.ch"
 
