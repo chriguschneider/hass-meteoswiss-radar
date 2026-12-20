@@ -19,7 +19,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DATA_NOWCAST, DOMAIN
-from .nowcast import MeteoSwissRadarNowcastCoordinator
+from .nowcast import MeteoSwissRadarNowcastCoordinator, nowcast_available
 from .nowcast_core import RainStatus, next_rain_text
 
 
@@ -165,6 +165,10 @@ class MeteoSwissRadarNowcastSensor(
         self._attr_device_info = _device_info(entry)
         self._update_value()
 
+    @property
+    def available(self) -> bool:
+        return nowcast_available(self.coordinator)
+
     @callback
     def _handle_coordinator_update(self) -> None:
         self._update_value()
@@ -264,6 +268,10 @@ class MeteoSwissRadarTrackedNowcastSensor(
         self._attr_translation_placeholders = {"name": tracked_name}
         self._attr_device_info = _device_info(entry)
         self._update_value()
+
+    @property
+    def available(self) -> bool:
+        return nowcast_available(self.coordinator)
 
     @callback
     def _handle_coordinator_update(self) -> None:

@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(minutes=5)
+# Entities keep their last state through failed refreshes for this long (three
+# refresh intervals), then turn unavailable (#280).
+NOWCAST_STALE_AFTER = timedelta(minutes=15)
 FORECAST_HORIZON = timedelta(hours=2)
 FORECAST_PADDING = timedelta(minutes=DEFAULT_DRY_WINDOW_MINUTES)
 MEASUREMENT_MAX_AGE = timedelta(minutes=15)
@@ -150,6 +153,25 @@ def resolve_tracked_position(
     return None
 
 
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def nowcast_available(
+    coordinator: MeteoSwissRadarNowcastCoordinator, now: datetime | None = None
+) -> bool:
+    """Whether nowcast entities have data worth showing.
+
+    Follows the data, not the last poll: one failed refresh keeps the previous
+    state; only data older than NOWCAST_STALE_AFTER (or none yet) is unavailable.
+    """
+
+    last = coordinator.last_successful_update
+    if coordinator.data is None or last is None:
+        return False
+    return (now or _utcnow()) - last <= NOWCAST_STALE_AFTER
+
+
 class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
     """Evaluate RZC/INCA frames at the Home Assistant or a tracked location."""
 
@@ -183,6 +205,7 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
         self._protection_min_hold_minutes = protection_min_hold_minutes
         self._weather_entity_id = weather_entity_id or None
         self.rain_threshold_mm_h = rain_threshold_mm_h
+        self.last_successful_update: datetime | None = None
         self.forecast_available: bool | None = None
         self.manifest_generated_at: datetime | None = None
         self.frame_failures = 0
@@ -235,6 +258,19 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
         return self.data
 
     async def _async_update_data(self) -> RainNowcast:
+        try:
+            result = await self._async_evaluate()
+        except Exception:
+            # DataUpdateCoordinator notifies listeners only on the first of
+            # consecutive failures; without this push, entities would never
+            # write the stale -> unavailable transition during an outage.
+            if not nowcast_available(self):
+                self.async_update_listeners()
+            raise
+        self.last_successful_update = _utcnow()
+        return result
+
+    async def _async_evaluate(self) -> RainNowcast:
         self.location_in_radar_coverage = None
         now = datetime.now(UTC)
         if self.location_entity_id is not None:

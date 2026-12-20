@@ -9,7 +9,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DATA_NOWCAST, DOMAIN
-from .nowcast import MeteoSwissRadarNowcastCoordinator
+from .nowcast import MeteoSwissRadarNowcastCoordinator, nowcast_available
 
 
 async def async_setup_entry(
@@ -51,6 +51,10 @@ class MeteoSwissRadarRainProtectionBinarySensor(
             manufacturer="MeteoSwiss",
             model="Radar / INCA nowcast",
         )
+
+    @property
+    def available(self) -> bool:
+        return nowcast_available(self.coordinator)
 
     @property
     def is_on(self) -> bool | None:
