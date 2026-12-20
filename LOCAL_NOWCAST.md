@@ -4,7 +4,8 @@ MeteoSwiss Radar can expose local rain-nowcast entities derived from the same
 MeteoSwiss RZC / INCA animation data that powers the Lovelace card.
 
 The integration evaluates radar contours at the Home Assistant home location
-and reuses the existing authenticated, allowlisted, cache-aware proxy. It does
+(and, optionally, at the position of chosen people or devices: see
+[Rain where you are](#rain-where-you-are)) and reuses the existing authenticated, allowlisted, cache-aware proxy. It does
 not add a second upstream API path.
 
 ## Enabling it
@@ -51,6 +52,9 @@ on upgrade — an existing rain-protection automation keeps working.
   has a value while it rains.
 - `binary_sensor.meteoswiss_radar_rain_protection` is intended for automations that
   need a conservative rain-protection signal.
+- Per-person *Rain status (Name)* and *Rain in (Name)* sensors for chosen
+  people and devices: see [Rain where you are](#rain-where-you-are). If your
+  home is outside radar coverage, only these are created.
 
 ## Attributes
 
@@ -205,8 +209,9 @@ until when.
 
 ## Rain where you are
 
-Pick `person` or `device_tracker` entities under *Configure → Rain where you
-are*, and each gets two more sensors on the same device: *Rain status (Name)*
+With *Rain sensors for my home* switched on, pick `person` or `device_tracker`
+entities under *Configure → Rain where you are* (the section is always shown,
+but nothing is set up while the toggle is off), and each gets two more sensors on the same device: *Rain status (Name)*
 (`dry`, `approaching`, `active`, `unknown`) and *Rain in (Name)* (minutes, on
 by default). They evaluate the radar at that entity's position on the same
 5-minute refresh, with the same threshold, and share the downloaded frames
@@ -228,7 +233,10 @@ Without a position, or outside radar coverage, both sensors read `unknown`;
 they never fall back to the home location. A move of 2 km or more starts a
 fresh event history. The status sensor's attributes say how the position was
 found, never where: `location_source` (`gps`, `zone` or `none`) and
-`location_age_minutes` (for `gps` only). Removing a person or tracker from the
+`location_age_minutes`. `gps` means the entity's own coordinates: the 1000 m
+and 3 h limits apply only when the reporting tracker's `source_type` is `gps`
+(a missing `gps_accuracy` is accepted), and `location_age_minutes` can be empty
+when no report time is known. Removing a person or tracker from the
 list removes their two sensors from the entity registry on the next reload.
 
 These sensors are radar only: the weather entity forecasts home, so there is no

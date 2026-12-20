@@ -74,3 +74,18 @@ Since v0.14.0 (ADR-0008) the release does ship an asset,
 above is superseded by that ADR.
 
 Decided by: owner.
+
+## Amendment 2026-12-20 (beta releases)
+
+Betas use the version `X.Y.Z-beta.N` in all four version files
+(`manifest.json`, `const.py`, `CARD_VERSION`, `package.json`), the tag
+`vX.Y.Z-beta.N` and the CHANGELOG header `## [vX.Y.Z-beta.N] —
+YYYY-MM-DD`. The gate is unchanged: the same version, changelog and
+green-CI checks apply. `release.yml` publishes any tag that contains a
+`-` as a GitHub pre-release, so HACS offers it only to users who
+switched on beta versions; before this amendment a beta tag would have
+gone out as a regular release to every install. The final `vX.Y.Z` after
+one or more betas carries the whole release in its own CHANGELOG
+section; the beta sections stay below it.
+
+Decided by: owner.

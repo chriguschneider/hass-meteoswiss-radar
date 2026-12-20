@@ -204,14 +204,25 @@ jobs:
       # The zip is the asset HACS downloads (hacs.json: zip_release +
       # filename). The repo tree stays the fallback for default-branch
       # installs, which HACS never serves from a release.
+      #
+      # A tag with a pre-release suffix (v0.19.0-beta.1) is published as a
+      # GitHub pre-release: HACS offers those only to users who switched on
+      # beta versions, and badges.yml skips them. Without the flag a beta
+      # would reach every install as a regular update.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           TITLE: ${{ steps.title.outputs.title }}
         run: |
+          set -euo pipefail
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
           gh release create "$TAG" \
             --title "$TITLE" \
             --notes-file release-notes.md \
             --verify-tag \
+            "${prerelease[@]}" \
             meteoswiss_radar.zip
