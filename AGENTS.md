@@ -207,7 +207,10 @@ which implements ADR-0004. The process:
    `tests/test_metadata.py`). Rename `## [Unreleased]` to
    `## [vX.Y.Z] — YYYY-MM-DD` in [Keep a Changelog](https://keepachangelog.com/)
    format and add a fresh empty `## [Unreleased]`. Both changes land in a
-   commit (e.g., `chore(release): v0.12.0`).
+   commit (e.g., `chore(release): v0.12.0`). A beta uses `X.Y.Z-beta.N`
+   everywhere (tag `vX.Y.Z-beta.N`); `release.yml` publishes it as a
+   GitHub pre-release, so HACS offers it only to beta users (ADR-0004,
+   amendment 2026-12-20).
 
 2. **Verify**: Run `pytest -q tests/test_metadata.py tests/test_changelog.py`
    locally to ensure the version is in sync and the changelog section exists.
@@ -284,10 +287,9 @@ Lessons from real integrations; several shipped with every test green.
 - **Never block the event loop.** No synchronous I/O, and no parsing of big
   CSV/JSON payloads on the loop: `await hass.async_add_executor_job(parse,
   payload)`. HA logs "Detected blocking call" and the whole UI stalls.
-- **No secrets or location in what users post.** This integration has no
-  `diagnostics.py` yet; if one is added, everything in it goes through
-  `async_redact_data` (coordinates, the home location, tokens), with a
-  test that proves it. Debug logs must not print the home coordinates
+- **No secrets or location in what users post.** Everything in
+  `diagnostics.py` goes through `async_redact_data` (coordinates, the home
+  location, tracked entity ids, tokens), with a test that proves it. Debug logs must not print the home coordinates
   either.
 
 ### Upstream smoke test
