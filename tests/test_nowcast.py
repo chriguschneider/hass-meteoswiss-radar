@@ -118,6 +118,10 @@ def _make_stubs() -> dict[str, ModuleType]:
         def __init__(self, hass, logger, name, update_interval):
             self.hass = hass
             self.data = None
+            self.listener_updates = 0
+
+        def async_update_listeners(self) -> None:
+            self.listener_updates += 1
 
         def __class_getitem__(cls, item):  # noqa: ANN003
             return cls

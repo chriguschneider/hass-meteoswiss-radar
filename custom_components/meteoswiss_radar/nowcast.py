@@ -258,7 +258,15 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
         return self.data
 
     async def _async_update_data(self) -> RainNowcast:
-        result = await self._async_evaluate()
+        try:
+            result = await self._async_evaluate()
+        except Exception:
+            # DataUpdateCoordinator notifies listeners only on the first of
+            # consecutive failures; without this push, entities would never
+            # write the stale -> unavailable transition during an outage.
+            if not nowcast_available(self):
+                self.async_update_listeners()
+            raise
         self.last_successful_update = _utcnow()
         return result
 

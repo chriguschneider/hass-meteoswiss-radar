@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -97,6 +98,35 @@ def test_exactly_at_the_limit_is_still_available() -> None:
 def test_no_data_yet_is_unavailable() -> None:
     coordinator = _coordinator(None, None)
     assert not any(entity.available for entity in _entities(coordinator))
+
+
+def _failing_coordinator(last_success) -> nowcast.MeteoSwissRadarNowcastCoordinator:
+    proxy = MagicMock()
+    proxy.async_get_json = AsyncMock(side_effect=RuntimeError("timeout"))
+    coordinator = nowcast.MeteoSwissRadarNowcastCoordinator(
+        MagicMock(), proxy, 46.95, 7.44
+    )
+    coordinator.data = _data()
+    coordinator.last_successful_update = last_success
+    return coordinator
+
+
+def test_failure_past_the_limit_pushes_unavailable_to_entities() -> None:
+    # HA's coordinator skips listeners on repeated failures, so the coordinator
+    # must announce the stale transition itself.
+    coordinator = _failing_coordinator(
+        NOW - NOWCAST_STALE_AFTER - timedelta(minutes=1)
+    )
+    with pytest.raises(Exception, match="Unable to fetch"):
+        asyncio.run(coordinator._async_update_data())
+    assert coordinator.listener_updates == 1
+
+
+def test_failure_within_the_limit_does_not_push() -> None:
+    coordinator = _failing_coordinator(NOW - timedelta(minutes=5))
+    with pytest.raises(Exception, match="Unable to fetch"):
+        asyncio.run(coordinator._async_update_data())
+    assert coordinator.listener_updates == 0
 
 
 def test_stale_after_is_three_refresh_intervals() -> None:
