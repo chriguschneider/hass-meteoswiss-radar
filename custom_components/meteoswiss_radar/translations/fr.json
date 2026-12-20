@@ -51,6 +51,16 @@
             "data_description": {
               "weather_entity_id": "Le capteur indique quelle source a répondu : radar ou prévision. Vide = radar seul."
             }
+          },
+          "tracked_locations": {
+            "name": "La pluie là où vous êtes",
+            "description": "Choisissez des personnes ou des téléphones : chacun reçoit ses propres capteurs « Pluie dans » et « État de la pluie », lus toutes les 5 min dans le radar à sa position actuelle. Radar uniquement ; la protection contre la pluie reste un capteur pour la maison.",
+            "data": {
+              "tracked_location_entities": "Personnes et appareils"
+            },
+            "data_description": {
+              "tracked_location_entities": "Utilise la position GPS (précise à 1 km, au plus 3 h) ou la zone où ils se trouvent. Sans position utilisable, les capteurs indiquent inconnu."
+            }
           }
         }
       }
@@ -83,6 +93,18 @@
       },
       "expected_dry_from": {
         "name": "Sec à nouveau prévu à partir de"
+      },
+      "tracked_nowcast_status": {
+        "name": "État de la pluie ({name})",
+        "state": {
+          "dry": "Sec",
+          "approaching": "Pluie en approche",
+          "active": "Il pleut",
+          "unknown": "Aucune donnée"
+        }
+      },
+      "tracked_rain_in": {
+        "name": "Pluie dans ({name})"
       }
     },
     "binary_sensor": {

@@ -29,6 +29,7 @@ from .const import (
     OPT_NOWCAST_ENABLED,
     OPT_PROTECTION_MIN_HOLD,
     OPT_RAIN_THRESHOLD,
+    OPT_TRACKED_ENTITIES,
     OPT_WEATHER_ENTITY,
 )
 
@@ -39,6 +40,8 @@ from .const import (
 SECTION_DETECTION = "rain_detection"
 SECTION_PROTECTION = "rain_protection"
 SECTION_FORECAST = "forecast"
+SECTION_TRACKED = "tracked_locations"
+_SECTIONS = (SECTION_DETECTION, SECTION_PROTECTION, SECTION_FORECAST, SECTION_TRACKED)
 
 
 class MeteoSwissRadarConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -87,6 +90,7 @@ class MeteoSwissRadarOptionsFlow(OptionsFlow):
             nowcast_entities_enabled,
             protection_min_hold_minutes,
             rain_threshold_mm_h,
+            tracked_location_entities,
         )
 
         # Resolve the entry from the flow handler rather than `self.config_entry`:
@@ -97,6 +101,7 @@ class MeteoSwissRadarOptionsFlow(OptionsFlow):
         # here also avoids the deprecated explicit `self.config_entry = ...`.
         entry = self.hass.config_entries.async_get_entry(self.handler)
         weather_entity = forecast_weather_entity(entry)
+        tracked = tracked_location_entities(entry)
 
         return self.async_show_form(
             step_id="init",
@@ -157,6 +162,24 @@ class MeteoSwissRadarOptionsFlow(OptionsFlow):
                         ),
                         {"collapsed": False},
                     ),
+                    vol.Required(SECTION_TRACKED): section(
+                        vol.Schema(
+                            {
+                                # Optional: an empty list is the default, and a
+                                # Required field would refuse to submit empty.
+                                vol.Optional(
+                                    OPT_TRACKED_ENTITIES,
+                                    description={"suggested_value": tracked},
+                                ): EntitySelector(
+                                    EntitySelectorConfig(
+                                        domain=["person", "device_tracker"],
+                                        multiple=True,
+                                    )
+                                ),
+                            }
+                        ),
+                        {"collapsed": not tracked},
+                    ),
                 }
             ),
         )
@@ -172,9 +195,7 @@ def _flatten(user_input: dict[str, Any]) -> dict[str, Any]:
     """
     options: dict[str, Any] = {}
     for key, value in user_input.items():
-        if key in (
-            SECTION_DETECTION, SECTION_PROTECTION, SECTION_FORECAST
-        ) and isinstance(value, dict):
+        if key in _SECTIONS and isinstance(value, dict):
             options.update(value)
         else:
             options[key] = value

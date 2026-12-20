@@ -1693,6 +1693,58 @@ def test_setup_registers_one_options_update_listener(
     assert entry.add_update_listener.call_count == 1
 
 
+def _unique_id_entry(unique_id: str):
+    entry = MagicMock()
+    entry.domain = "sensor"
+    entry.unique_id = unique_id
+    entry.entity_id = f"sensor.{unique_id}"
+    return entry
+
+
+def _stale_cleanup_setup(options: dict, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Run setup against a registry holding home + tracked sensors A and B."""
+    prefix = f"{_integration.DOMAIN}_entry-197_"
+    ids = [
+        f"{prefix}{key}"
+        for key in ("nowcast_status", "rain_in", "next_rain", "expected_dry_from")
+    ] + [
+        f"{prefix}{tracked}_{key}"
+        for tracked in ("person.a", "device_tracker.b")
+        for key in ("nowcast_status", "rain_in")
+    ]
+    registry = _registry_stub()
+    registry.entries = [_unique_id_entry(uid) for uid in ids]
+    removed: list[str] = []
+    registry.async_remove = removed.append
+    _setup_and_record(
+        _hass_in_switzerland(), _entry_with_options(options), monkeypatch
+    )
+    return [entity_id.removeprefix("sensor.") for entity_id in removed]
+
+
+def test_removed_tracked_entity_loses_its_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    removed = _stale_cleanup_setup(
+        {"nowcast_enabled": True, "tracked_location_entities": ["person.a"]},
+        monkeypatch,
+    )
+    prefix = f"{_integration.DOMAIN}_entry-197_device_tracker.b_"
+    assert sorted(removed) == [f"{prefix}nowcast_status", f"{prefix}rain_in"]
+
+
+def test_empty_tracked_option_removes_all_tracked_sensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    removed = _stale_cleanup_setup({"nowcast_enabled": True}, monkeypatch)
+    assert len(removed) == 4
+    assert all("person." in r or "device_tracker." in r for r in removed)
+
+
+def test_nowcast_disabled_removes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _stale_cleanup_setup({"nowcast_enabled": False}, monkeypatch) == []
+
+
 def test_options_flow_resolves_entry_via_handler() -> None:
     """The options form must resolve the entry from `self.handler`, not
     `self.config_entry`.
@@ -1755,6 +1807,57 @@ def test_options_flow_stores_sections_as_flat_options() -> None:
     assert type(result["data"]["protection_min_hold_minutes"]) is int
     entry = _entry_with_options(result["data"])
     assert _integration.protection_min_hold_minutes(entry) == 45
+
+
+def test_options_flow_keeps_tracked_entities_as_a_flat_list() -> None:
+    """The people picker lives in its own section but is stored flat (#273)."""
+    flow = MeteoSwissRadarOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    picked = ["person.alice", "device_tracker.phone"]
+
+    result = _run(
+        flow.async_step_init(
+            {
+                "nowcast_enabled": True,
+                "rain_protection": {"protection_min_hold_minutes": 30},
+                "forecast": {},
+                "tracked_locations": {"tracked_location_entities": picked},
+            }
+        )
+    )
+
+    assert result["data"]["tracked_location_entities"] == picked
+    assert "tracked_locations" not in result["data"]
+    entry = _entry_with_options(result["data"])
+    assert _integration.tracked_location_entities(entry) == picked
+
+    # Reopening suggests the stored list in an optional multi-entity picker.
+    flow.handler = entry.entry_id
+    flow.hass = MagicMock()
+    flow.hass.config_entries.async_get_entry.return_value = entry
+    flow.async_show_form = lambda **kwargs: kwargs
+    reopened = _run(flow.async_step_init())
+    sections = {m.key: v for m, v in reopened["data_schema"].items()}
+    marker, selector = next(iter(sections["tracked_locations"].schema.items()))
+    assert marker.key == "tracked_location_entities"
+    assert marker.description == {"suggested_value": picked}
+    # Optional without a default: an empty picker must still submit.
+    assert marker.default is None
+    assert selector.config["domain"] == ["person", "device_tracker"]
+    assert selector.config["multiple"] is True
+
+
+def test_options_flow_cleared_people_mean_none() -> None:
+    flow = MeteoSwissRadarOptionsFlow()
+    flow.async_create_entry = lambda **kwargs: kwargs
+    result = _run(
+        flow.async_step_init(
+            {"nowcast_enabled": True, "tracked_locations": {}}
+        )
+    )
+    assert "tracked_location_entities" not in result["data"]
+    entry = _entry_with_options(result["data"])
+    assert _integration.tracked_location_entities(entry) == []
 
 
 def test_options_flow_cleared_weather_entity_means_radar_only() -> None:

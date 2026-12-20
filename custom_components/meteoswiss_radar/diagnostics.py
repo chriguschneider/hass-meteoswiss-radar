@@ -27,6 +27,8 @@ TO_REDACT = {
     "location",
     "zone",
     "zone_id",
+    # The picked people/devices: names of real people (ADR-0013).
+    "tracked_location_entities",
     "url",
     "base_url",
     "internal_url",
@@ -86,6 +88,39 @@ def _nowcast_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict | None
     }
 
 
+def _tracked_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> list[dict]:
+    """How each tracked location resolved -- the source, never the position.
+
+    A list rather than a mapping keyed by entity id: people paste this into
+    public issues, and `person.<name>` adds nothing to a bug report.
+    """
+    entry_data = (hass.data.get(DATA_NOWCAST) or {}).get(entry.entry_id) or {}
+    tracked = entry_data.get("tracked_coordinators") or {}
+    result = []
+    for coordinator in tracked.values():
+        data = getattr(coordinator, "data", None)
+        result.append(
+            {
+                "last_update_success": getattr(
+                    coordinator, "last_update_success", None
+                ),
+                "location_source": getattr(coordinator, "location_source", None),
+                "location_age_minutes": getattr(
+                    coordinator, "location_age_minutes", None
+                ),
+                "location_in_radar_coverage": getattr(
+                    coordinator, "location_in_radar_coverage", None
+                ),
+                "frame_failures": getattr(coordinator, "frame_failures", None),
+                "status": _json_safe(data.status) if data is not None else None,
+                "lead_time_minutes": (
+                    data.lead_time_minutes if data is not None else None
+                ),
+            }
+        )
+    return result
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -100,4 +135,5 @@ async def async_get_config_entry_diagnostics(
         },
         "nowcast_enabled": nowcast_entities_enabled(hass, entry),
         "nowcast": _nowcast_diagnostics(hass, entry),
+        "tracked_locations": _tracked_diagnostics(hass, entry),
     }
