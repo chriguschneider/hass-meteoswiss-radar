@@ -8,16 +8,28 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
-### Added
+## [v0.19.0-beta.1] — 2026-12-20
+
+![The radar options in Home Assistant with the new "Rain where you are" section and one person picked](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/rain-where-you-are.png)
+
+**Rain warnings where you are, not only at home.** Pick people or phones in the radar options and each gets its own *Rain in* sensor that moves with them. Build a notification on it, like "rain in 15 minutes" on the way home from work. In the app, the radar map can now follow you too.
+
+**This is a beta** for anyone who wants to try it early: open MeteoSwiss Radar in HACS, choose *Redownload* and switch on *Show beta versions*.
+
+**What you need to do:** restart Home Assistant after updating, then reload the browser.
+
+### Details
+
+#### Added
 
 - **Map can follow you.** New optional `follow_user` card option: in the Home Assistant app the radar centres on where you are and shows a marker there, in a browser it keeps showing the house. `center_entity` follows a chosen person or device for everyone instead. The house marker stays at home. Frontend only (browser reload).
 - **Rain warning where you are.** Pick people or phones in the nowcast options and each gets its own *Rain in* and *Rain status* sensor that follows them, ready for your own notification automation. Needs *Rain sensors for my home* switched on. Home sensors and rain protection are unchanged. Requires restart.
 
-### Fixed
+#### Fixed
 
 - Rain sensors and rain protection no longer go *unavailable* for five minutes after a single failed radar update, so automations do not fire twice; after 15 minutes without data they still turn unavailable. Requires restart.
 
-### Under the hood
+#### Under the hood
 
 - ADR-0013: one radar-only coordinator per tracked entity, sharing the proxy cache; positions never appear in attributes, logs or diagnostics.
 - ADR-0014: the card follows a person or chosen entity without storing any positions.
@@ -359,7 +371,8 @@ and test improvements from the 2026-08-22 architecture review.
   for the card decoder (#16); full proxy allowlist, cache-header, and
   lifecycle coverage (#17)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.19.0-beta.1...HEAD
+[v0.19.0-beta.1]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...v0.19.0-beta.1
 [v0.18.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.17.0...v0.18.0
 [v0.17.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.16.0...v0.17.0
 [v0.16.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.15.0...v0.16.0

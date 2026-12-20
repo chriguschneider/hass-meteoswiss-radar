@@ -134,18 +134,20 @@ form, with every attribute, is in [`LOCAL_NOWCAST.md`](LOCAL_NOWCAST.md).
 
 ### Rain where you are
 
-With *Rain sensors for my home* on, under *Rain where you are* you can pick `person` or
-`device_tracker` entities. Each gets its own *Rain status (Name)* and *Rain in
-(Name)* sensor, read from the radar wherever that person or phone is, every 5
-minutes. They use a GPS position (accurate to 1 km, at most 3 hours old) or the
-centre of the zone the person is in; without a usable position, or outside
-radar coverage, both read `unknown`. They are radar only and never fall back to
-your home location. The home sensors and rain protection stay as they are.
+With *Rain sensors for my home* on, under *Rain where you are* you can pick
+`person` or `device_tracker` entities. Each gets its own *Rain status (Name)*
+and *Rain in (Name)* sensor, read from the radar wherever that person or phone
+is, every 5 minutes. They use a GPS position (accurate to 1 km, at most 3 hours
+old) or the centre of the zone the person is in; without a usable position, or
+outside radar coverage, both read `unknown`. They are radar only and never fall
+back to your home location. The home sensors and rain protection stay as they
+are.
 
-Ready for your own notification, e.g. rain within 20 minutes while Alice is out (Home Assistant 2024.10 or newer). *Rain in* has a value only
-while rain is approaching (`unknown` while it rains or stays dry); the trigger
-fires when it drops below 20. Entity ids come from the person's or device's name
-and the language at creation; check them under Settings → Entities.
+Ready for your own notification, e.g. rain within 20 minutes while Alice is out
+(Home Assistant 2024.10 or newer). *Rain in* has a value only while rain is
+approaching (`unknown` while it rains or stays dry); the trigger fires when it
+drops below 20. Entity ids come from the person's or device's name and the
+language at creation; check them under Settings → Entities.
 
 ```yaml
 automation:
