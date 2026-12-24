@@ -8,6 +8,14 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
+#### Added
+
+- **Hide the timeline.** New optional `timeline` card option (also in the editor under Display): switch it off and the card has no slider and always returns to the latest measurement, handy on a wall tablet. Frontend only (browser reload).
+
+#### Fixed
+
+- A paused card left on the latest measurement now moves on with every new one instead of slowly falling behind. Frontend only (browser reload).
+
 ## [v0.19.0-beta.1] — 2026-12-20
 
 ![The radar options in Home Assistant with the new "Rain where you are" section and one person picked](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/rain-where-you-are.png)

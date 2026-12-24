@@ -752,6 +752,19 @@ class MeteoSwissRadarCard extends HTMLElement {
     // back on so the (previously skipped) rows are populated.
     if (timeAxis && prev.time_axis === false) this._buildTimelineLabels();
     if (c.large_label !== prev.large_label) this._updateLabel();
+    // Before the first data the timeline stays hidden either way.
+    if (this._timeline && this._dataReady && c.timeline !== prev.timeline) {
+      const hideTimeline = c.timeline === false;
+      this._timeline.hidden = hideTimeline;
+      if (hideTimeline) {
+        if (!this._playing && !this._pausedByFailure) {
+          this._jumpTo(this._lastMeasurementIndex());
+        }
+      } else {
+        // Labels measured while hidden have no width; build them now.
+        this._buildTimelineLabels();
+      }
+    }
     this._applyViewInPlace(c, prev);
     this._applyLayerConfigInPlace(c);
     // Re-register the product count if overlay layers were toggled so the cache
@@ -1413,7 +1426,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     const idx = this._lastMeasurementIndex();
     this._showFrame(idx);
     this._prefetch(idx);
-    this._timeline.hidden = false;
+    this._timeline.hidden = this._config.timeline === false;
     this._playBtn.hidden = false;
     // Set only after the first frame is confirmed shown so a failed frame
     // fetch keeps _dataReady false and the timer retries the full _loadData.
@@ -1489,6 +1502,10 @@ class MeteoSwissRadarCard extends HTMLElement {
     const prevTs = this._frames[this._frameIndex]
       ? this._frames[this._frameIndex].ts
       : null;
+    // Decided against the OLD frame list: was the card showing the latest
+    // measurement before this refresh replaced the frames?
+    const wasOnLatest =
+      this._frames.length > 0 && this._frameIndex === this._lastMeasurementIndex();
     this._animVersion = version;
     this._frames = frames;
     const measCount = frames.filter((f) => f.type === "measurement").length;
@@ -1512,7 +1529,14 @@ class MeteoSwissRadarCard extends HTMLElement {
     // RadarLayer keeps rendering the last url it was handed, so re-anchoring
     // the label/knob alone leaves stale pixels under a moved marker.
     if (prevTs != null) {
-      const idx = this._reanchorIndex(prevTs);
+      // A resting card (not playing, not paused by an outage) rests on the
+      // latest measurement: always without the slider, and with the slider
+      // when it was already there. Otherwise keep the user's moment.
+      const follow =
+        !this._playing &&
+        !this._pausedByFailure &&
+        (this._config.timeline === false || wasOnLatest);
+      const idx = follow ? this._lastMeasurementIndex() : this._reanchorIndex(prevTs);
       if (this._playing) {
         // Playback redraws every tick in its advance loop; a jump here would
         // fight it, so only re-anchor the markers and let the loop continue.
@@ -1898,8 +1922,11 @@ class MeteoSwissRadarCard extends HTMLElement {
     // Manual control overrides any pending failure auto-resume.
     this._clearFailureRecovery();
     if (this._playMode === "window") this._startPlay("full");
-    else if (this._playMode === "full") this._pause();
-    else this._startPlay("window");
+    else if (this._playMode === "full") {
+      this._pause();
+      // Without the slider there is no way back to the current image.
+      if (this._config.timeline === false) this._jumpTo(this._lastMeasurementIndex());
+    } else this._startPlay("window");
   }
 
   _computeWindow() {
@@ -2186,6 +2213,7 @@ const EDITOR_LABELS = {
   legend: "Legend",
   attribution: "Attribution",
   time_axis: "Time labels",
+  timeline: "Timeline",
   large_label: "Large time label",
   ...Object.fromEntries(OVERLAYS.map(o => [o.cfgKey, `${o.label} overlay`])),
   use_other_location: "Use another location",
@@ -2225,6 +2253,7 @@ const EDITOR_DEFAULTS = {
   legend: true,
   attribution: true,
   time_axis: true,
+  timeline: true,
   large_label: true,
   // Layers: false = layer off; true = layer fetched and shown (config-only
   // switching, issue #131 — no on-card toggles; legacy layer_<x>_on keys are ignored).
@@ -2305,11 +2334,12 @@ const EDITOR_SECTIONS = [
     key: "display",
     icon: "mdi:eye-outline",
     title: "Display",
-    reset: ["legend", "attribution", "time_axis", "large_label"],
+    reset: ["legend", "attribution", "time_axis", "timeline", "large_label"],
     chips: [
       { key: "legend", label: "Legend" },
       { key: "attribution", label: "Attribution" },
       { key: "time_axis", label: "Time labels" },
+      { key: "timeline", label: "Timeline" },
       { key: "large_label", label: "Large label" },
     ],
   },
@@ -2786,6 +2816,7 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
       data.legend !== false && "legend",
       data.attribution !== false && "attribution",
       data.time_axis !== false && "time labels",
+      data.timeline !== false && "timeline",
       data.large_label !== false && "large label",
     ].filter(Boolean);
     this._summaryEls.playback.textContent = playback;
