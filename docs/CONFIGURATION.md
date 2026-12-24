@@ -29,6 +29,8 @@ How much of the available data ends up on the timeline.
 | `past_hours` | full range | Hours of measurement history to keep. |
 | `forecast_hours` | full range | Hours of forecast to keep. `0` gives a measurement-only card. |
 
+Both are also in the visual editor under *Timeline range*; leave a field empty for the full range.
+
 ## Playback
 
 | Option | Default | Description |
@@ -42,6 +44,15 @@ How much of the available data ends up on the timeline.
 
 The legacy `autoplay: true` still works and maps to `autoplay_mode: full`.
 
+**Back to now.** While the map shows another moment than the latest
+measurement (the card is not playing and not paused by an outage), a *Now*
+button appears above the time label. One press jumps to the latest
+measurement and stays paused. A card that is left alone for five minutes goes
+back there by itself; touching the map or the timeline restarts the five
+minutes, a data refresh does not, and a slider drag in progress is never
+interrupted. A paused autoplay card goes to the latest measurement but does
+not start playing again. This applies to every card and has no option.
+
 ## Overlays and chrome
 
 | Option | Default | Description |
@@ -49,6 +60,7 @@ The legacy `autoplay: true` still works and maps to `autoplay_mode: full`.
 | `legend` | `true` | Intensity legend (mm/h) on the map. |
 | `attribution` | `true` | The "Source: MeteoSwiss · © swisstopo" chip at the bottom centre. **The swisstopo basemap licence requires attribution** — turning this off is for private use, at your own discretion. |
 | `time_axis` | `true` | Hour and date label rows under the timeline track. |
+| `timeline` | `true` | The slider with its hour and date rows. `false` hides all of it (whatever `time_axis` says) and the card always rests on the latest measurement: every refresh goes there, and so does the press of the play button that ends playback. The map, legend, label, attribution and play button stay. |
 | `large_label` | `true` | Big date/time label on the map with a Measurement/Forecast line. |
 
 ## Overlay layers
@@ -93,6 +105,23 @@ forecast_hours: 0
 past_hours: 3
 legend: false
 time_axis: false
+```
+
+The next hour only, no history:
+
+```yaml
+type: custom:meteoswiss-radar-card
+past_hours: 0
+forecast_hours: 1
+```
+
+A wall tablet that always shows the latest measurement, with no slider to
+get lost in the past:
+
+```yaml
+type: custom:meteoswiss-radar-card
+height: 500
+timeline: false
 ```
 
 Winter setup with the precipitation-type overlays:
