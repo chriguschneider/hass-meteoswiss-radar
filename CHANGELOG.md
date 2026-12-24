@@ -10,6 +10,8 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 #### Added
 
+- **Back to now with one tap.** When the map shows another moment, a *Now* button appears above the time label. Leave the card alone for five minutes and it returns to the latest measurement by itself. Frontend only (browser reload).
+- The visual editor can limit the timeline: hours of history and hours of forecast. Frontend only (browser reload).
 - **Hide the timeline.** New optional `timeline` card option (also in the editor under Display): switch it off and the card has no slider and always returns to the latest measurement, handy on a wall tablet. Frontend only (browser reload).
 
 #### Fixed

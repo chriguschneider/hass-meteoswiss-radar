@@ -33,6 +33,7 @@ const FAIL_STREAK_LIMIT = 8; // consecutive frame failures before degrading
 const FRAME_RETRY_BACKOFF_MS = 8000; // don't refetch a failed frame every tick
 const RECOVERY_INTERVAL_MS = 15000; // probe cadence while failure-paused
 const TEARDOWN_DEBOUNCE_MS = 2000; // grace before a detached card frees its map
+const RETURN_TO_NOW_MS = 5 * 60 * 1000; // untouched "away" card goes back to the latest measurement
 const COLOR_FORECAST = "#ffb74d"; // forecast label chip
 const RADAR_OPACITY = 0.75;
 
@@ -319,6 +320,7 @@ const STRINGS = {
     forecast: "Forecast",
     measurement_only: "measurement only",
     play_pause: "Play/Pause",
+    now: "Now",
     data_unavailable: "Radar data is currently unavailable",
     frames_retrying: "Radar frames unavailable — retrying",
     snow: "Snow",
@@ -331,6 +333,7 @@ const STRINGS = {
     forecast: "Prognose",
     measurement_only: "nur Messung",
     play_pause: "Abspielen/Pause",
+    now: "Jetzt",
     data_unavailable: "Radardaten sind derzeit nicht verfügbar",
     frames_retrying: "Radarbilder nicht verfügbar — neuer Versuch",
     snow: "Schnee",
@@ -343,6 +346,7 @@ const STRINGS = {
     forecast: "Prévision",
     measurement_only: "mesures uniquement",
     play_pause: "Lecture/Pause",
+    now: "Maintenant",
     data_unavailable: "Données radar actuellement indisponibles",
     frames_retrying: "Images radar indisponibles — nouvel essai",
     snow: "Neige",
@@ -355,6 +359,7 @@ const STRINGS = {
     forecast: "Previsione",
     measurement_only: "solo misurazioni",
     play_pause: "Riproduci/Pausa",
+    now: "Adesso",
     data_unavailable: "Dati radar attualmente non disponibili",
     frames_retrying: "Immagini radar non disponibili — nuovo tentativo",
     snow: "Neve",
@@ -584,6 +589,8 @@ const HOUSE_ICON_SVG =
 
 const PLAY_SVG =
   '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
+const BACK_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" fill="currentColor"/></svg>';
 const PAUSE_SVG =
   '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/></svg>';
 
@@ -913,6 +920,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     for (const f of this._frames) f.shortLabel = this._frameLabel(f, lang);
     if (this._modeHint) this._modeHint.textContent = tr(lang, "measurement_only");
     if (this._playBtn) this._playBtn.setAttribute("aria-label", tr(lang, "play_pause"));
+    if (this._nowText) this._nowText.textContent = tr(lang, "now");
     this._buildTimelineLabels();
     this._updateOverlayLegend();
     this._updateLabel();
@@ -923,6 +931,7 @@ class MeteoSwissRadarCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._detached = false;
     // Re-attached inside the debounce window: cancel the pending teardown and
     // keep the live map rather than rebuilding it.
     if (this._teardownTimer) {
@@ -934,6 +943,8 @@ class MeteoSwissRadarCard extends HTMLElement {
         this._startPlay(this._playModeBeforeDetach);
         this._playModeBeforeDetach = null;
       }
+      // A card kept alive across the detach starts a fresh countdown.
+      this._updateAway(true);
     }
     // Rebuild from scratch if a teardown already fired. HA does not await
     // lifecycle callbacks, so unexpected initialization failures need a handler.
@@ -949,7 +960,11 @@ class MeteoSwissRadarCard extends HTMLElement {
     // debounce fires quickly (tab switch / cached layout re-attach). Only set
     // when actively playing; a manual pause keeps the field null.
     this._playModeBeforeDetach = this._playing ? this._playMode : null;
+    // Set first: _pause() re-evaluates "away" and must not arm a timer on a
+    // detached card.
+    this._detached = true;
     this._pause();
+    this._clearReturnTimer();
     this._stopRecoveryTimer();
     if (this._refreshTimer) {
       clearInterval(this._refreshTimer);
@@ -1001,6 +1016,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     this._frameIndex = 0;
     this._initialized = false;
     this._dataReady = false;
+    this._updateAway();
     this._autoplayStarted = false;
     this._playModeBeforeDetach = null;
     // Deregister from the shared decode cache; clears all entries when last card
@@ -1124,8 +1140,22 @@ class MeteoSwissRadarCard extends HTMLElement {
           height: var(--msr-map-height, ${height}px); width: 100%;
           background: var(--card-background-color, #dddddd);
         }
-        #label {
+        #bl {
           position: absolute; left: 8px; bottom: 8px; z-index: 1000;
+          display: flex; flex-direction: column; align-items: flex-start;
+          gap: 6px; pointer-events: none;
+        }
+        #now {
+          pointer-events: auto; cursor: pointer;
+          display: flex; align-items: center; gap: 6px;
+          min-height: 44px; padding: 0 16px 0 12px;
+          border: none; border-radius: 22px;
+          background: var(--primary-color, #03a9f4); color: #fff;
+          font-size: 14px; font-weight: 600;
+          font-family: var(--primary-font-family, sans-serif);
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+        #label {
           background: #b5c2c9; color: #263238;
           padding: 4px 10px; border-radius: 6px;
           font-size: 12px;
@@ -1257,7 +1287,10 @@ class MeteoSwissRadarCard extends HTMLElement {
       <ha-card>
         <div class="wrap">
           <div id="map"></div>
-          <div id="label" hidden><div id="label-l1" class="l1"></div><div id="label-l2" class="l2" hidden></div></div>
+          <div id="bl">
+            <button id="now" hidden>${BACK_SVG}<span id="now-text">${tr(lang, "now")}</span></button>
+            <div id="label" hidden><div id="label-l1" class="l1"></div><div id="label-l2" class="l2" hidden></div></div>
+          </div>
           <div id="banner" hidden></div>
           <button id="play" aria-label="${tr(lang, "play_pause")}" hidden>${PLAY_SVG}</button>
           <div id="legend" hidden>
@@ -1304,6 +1337,16 @@ class MeteoSwissRadarCard extends HTMLElement {
     this._modeHint = root.getElementById("modehint");
     this._attrib = root.getElementById("attrib");
     this._playBtn.addEventListener("click", () => this._togglePlay());
+    this._nowBtn = root.getElementById("now");
+    this._nowText = root.getElementById("now-text");
+    this._nowBtn.addEventListener("click", () => this._goToNow());
+    // Any touch of the map or the timeline restarts the return countdown. A
+    // manifest refresh is not a touch and does not.
+    const touched = () => this._restartReturnTimer();
+    for (const el of [root.getElementById("map"), this._timeline]) {
+      el.addEventListener("pointerdown", touched);
+      el.addEventListener("wheel", touched);
+    }
     const scrubFromEvent = (ev) => {
       const rect = this._trackWrap.getBoundingClientRect();
       const frac = Math.min(
@@ -1431,6 +1474,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     // Set only after the first frame is confirmed shown so a failed frame
     // fetch keeps _dataReady false and the timer retries the full _loadData.
     this._dataReady = true;
+    this._updateAway();
     const mode = this._config.autoplay_mode;
     if ((mode === "window" || mode === "full") && !this._autoplayStarted) {
       this._autoplayStarted = true;
@@ -1893,6 +1937,7 @@ class MeteoSwissRadarCard extends HTMLElement {
   _clearFailureRecovery() {
     this._pausedByFailure = null;
     this._stopRecoveryTimer();
+    this._updateAway();
   }
 
   // While failure-paused the RAF loop is gone and the manifest timer only
@@ -1966,6 +2011,7 @@ class MeteoSwissRadarCard extends HTMLElement {
       this._jumpTo(this._winStart);
     }
     this._updatePlayBtn();
+    this._updateAway();
     this._lastStepTs = performance.now();
     const loop = (ts) => {
       if (!this._playing) return;
@@ -1984,6 +2030,70 @@ class MeteoSwissRadarCard extends HTMLElement {
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
     this._updatePlayBtn();
+    this._updateAway();
+  }
+
+  /* ---------- "away" from the latest measurement (issue #290) ----------
+   * Away: data loaded, not playing, not paused by an outage, and showing
+   * something other than the latest measurement. This one function decides
+   * it and keeps the Now button and the return timer in step; it runs
+   * wherever the frame index, the play state or _dataReady changes. */
+
+  _isAway() {
+    return (
+      this._dataReady &&
+      this._frames.length > 0 &&
+      !this._playing &&
+      !this._pausedByFailure &&
+      this._frameIndex !== this._lastMeasurementIndex()
+    );
+  }
+
+  // `restart` re-arms an already running countdown (re-attach, touch).
+  _updateAway(restart = false) {
+    const away = this._isAway();
+    if (this._nowBtn && this._nowBtn.hidden === away) this._nowBtn.hidden = !away;
+    if (!away || this._detached) {
+      this._clearReturnTimer();
+      return;
+    }
+    if (restart || !this._returnTimer) this._armReturnTimer();
+  }
+
+  _armReturnTimer() {
+    this._clearReturnTimer();
+    this._returnTimer = setTimeout(() => this._onReturnTimer(), RETURN_TO_NOW_MS);
+  }
+
+  _clearReturnTimer() {
+    if (this._returnTimer) {
+      clearTimeout(this._returnTimer);
+      this._returnTimer = null;
+    }
+  }
+
+  _onReturnTimer() {
+    this._returnTimer = null;
+    if (!this._isAway() || this._detached) return;
+    // A finger is still on the slider: wait another round instead of moving
+    // the card under it.
+    if (this._trackScrubbing) {
+      this._armReturnTimer();
+      return;
+    }
+    this._goToNow();
+  }
+
+  // A touch only matters while a countdown is running.
+  _restartReturnTimer() {
+    if (this._returnTimer) this._armReturnTimer();
+  }
+
+  // Jump to the latest measurement and stay paused (never starts playback).
+  _goToNow() {
+    this._clearFailureRecovery();
+    this._pause();
+    this._jumpTo(this._lastMeasurementIndex());
   }
 
   _updatePlayBtn() {
@@ -2146,6 +2256,7 @@ class MeteoSwissRadarCard extends HTMLElement {
     const pct = (frac * 100).toFixed(2) + "%";
     this._tElapsed.style.width = pct;
     this._knob.style.left = pct;
+    this._updateAway();
   }
 
   _updateLabel() {
@@ -2308,6 +2419,27 @@ const SPEED_GRID = {
   ],
 };
 
+// Empty means the full range, so these two have no EDITOR_DEFAULTS entry and
+// the schema carries no default: clearing a field removes the key (_emit
+// drops empty values), 0 is kept.
+const RANGE_GRID = {
+  type: "grid",
+  name: "",
+  schema: [
+    { name: "past_hours", selector: { number: { min: 0, max: 12, step: 0.5, mode: "box" } } },
+    { name: "forecast_hours", selector: { number: { min: 0, max: 33, step: 0.5, mode: "box" } } },
+  ],
+};
+
+// Summary line of the "Timeline range" section; "all" marks an unset side.
+function rangeSummary(data) {
+  const set = (v) => v !== undefined && v !== null && v !== "";
+  if (!set(data.past_hours) && !set(data.forecast_hours)) return "Full range";
+  const past = set(data.past_hours) ? `${data.past_hours} h` : "all";
+  const fc = set(data.forecast_hours) ? `${data.forecast_hours} h` : "all";
+  return `−${past} → +${fc}`;
+}
+
 const EDITOR_SECTIONS = [
   {
     key: "playback",
@@ -2329,6 +2461,13 @@ const EDITOR_SECTIONS = [
       ...(data.autoplay_mode === "window" ? [WINDOW_GRID, WINDOW_UNTIL_FIELD] : []),
       SPEED_GRID,
     ],
+  },
+  {
+    key: "range",
+    icon: "mdi:timeline-clock-outline",
+    title: "Timeline range",
+    reset: ["past_hours", "forecast_hours"],
+    schema: [RANGE_GRID],
   },
   {
     key: "display",
@@ -2820,6 +2959,7 @@ class MeteoSwissRadarCardEditor extends HTMLElement {
       data.large_label !== false && "large label",
     ].filter(Boolean);
     this._summaryEls.playback.textContent = playback;
+    if (this._summaryEls.range) this._summaryEls.range.textContent = rangeSummary(data);
     this._summaryEls.display.textContent = shown.length ? shown.join(" · ") : "minimal";
     if (this._chipEls) {
       // Collect all chip definitions to determine each chip's defaultOff flag.
