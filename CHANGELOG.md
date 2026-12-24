@@ -17,6 +17,7 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 #### Fixed
 
 - A paused card left on the latest measurement now moves on with every new one instead of slowly falling behind. Frontend only (browser reload).
+- The slider no longer gets stuck when you drag it with the mouse a second time. Frontend only (browser reload).
 
 ## [v0.19.0-beta.1] — 2026-12-20
 

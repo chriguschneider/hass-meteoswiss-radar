@@ -686,6 +686,9 @@ class MeteoSwissRadarCard extends HTMLElement {
     // can resume it when the teardown debounce is cancelled (re-attach within
     // the grace window). null when the card was manually paused at disconnect.
     this._playModeBeforeDetach = null;
+    // Pending automatic return to the latest measurement (issue #290).
+    this._returnTimer = null;
+    this._detached = false;
     // RadarLayer instances for precipitation-type overlay layers (snow, snowrain,
     // freezingrain). Created in _createMap for each layer enabled in config;
     // an enabled layer is always shown (config-only switching, issue #131).
@@ -1178,6 +1181,9 @@ class MeteoSwissRadarCard extends HTMLElement {
         }
         #timeline {
           padding: 10px 12px 8px;
+          /* A mouse drag would select the time labels; the next drag then starts
+             a native text drag, which cancels the pointer and sticks the knob. */
+          user-select: none; -webkit-user-select: none;
           font-family: var(--primary-font-family, sans-serif);
         }
         #trackwrap { padding: 6px 0; cursor: pointer; touch-action: none; }

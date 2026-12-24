@@ -359,7 +359,7 @@ describe("timeline option: editor (issue #288)", () => {
   it("the Display reset removes the key; the summary lists it", () => {
     const editor = makeEditor({ type: "t", timeline: false, legend: false });
     expect(editor._summaryEls.display.textContent).not.toContain("timeline");
-    const display = editor.children[4];
+    const display = editor.children[5];
     const reset = display.children[0].children.find((c) => c.tagName === "HA-ICON-BUTTON");
     reset.fire("click");
     expect(editor.emitted.at(-1)).toEqual({ type: "t" });
