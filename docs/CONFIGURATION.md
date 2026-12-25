@@ -60,7 +60,7 @@ not start playing again. This applies to every card and has no option.
 | `legend` | `true` | Intensity legend (mm/h) on the map. |
 | `attribution` | `true` | The "Source: MeteoSwiss · © swisstopo" chip at the bottom centre. **The swisstopo basemap licence requires attribution** — turning this off is for private use, at your own discretion. |
 | `time_axis` | `true` | Hour and date label rows under the timeline track. |
-| `timeline` | `true` | The slider with its hour and date rows. `false` hides all of it (whatever `time_axis` says) and the card always rests on the latest measurement: every refresh goes there, and so does the press of the play button that ends playback. The map, legend, label, attribution and play button stay. |
+| `timeline` | `true` | The slider with its hour and date rows. `false` hides all of it (whatever `time_axis` says) and the card rests on the latest measurement whenever it is not playing: every refresh goes there (except during an outage), and so does the press of the play button that ends playback. The map, legend, label, attribution and play button stay. |
 | `large_label` | `true` | Big date/time label on the map with a Measurement/Forecast line. |
 
 ## Overlay layers

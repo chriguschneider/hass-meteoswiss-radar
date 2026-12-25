@@ -8,16 +8,38 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
+## [v0.19.0] — 2026-12-25
+
+![The radar options in Home Assistant with the new "Rain where you are" section and one person picked](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/rain-where-you-are.png)
+
+**Rain warnings where you are, and a radar that finds its way back to now.** Pick people or phones and each gets a *Rain in* sensor that moves with them, say for "rain in 15 minutes" on the way home. Looked at another hour on the map? One tap on *Now* brings you back, or just leave it for five minutes.
+
+**What you need to do:** restart Home Assistant after updating, then reload the browser (twice if the *Now* button does not show up yet).
+
+### Details
+
 #### Added
 
+- **Rain warning where you are.** Pick people or phones in the nowcast options and each gets its own *Rain in* and *Rain status* sensor that follows them, ready for your own notification automation. Needs *Rain sensors for my home* switched on. Home sensors and rain protection are unchanged. Requires restart.
+- **Map can follow you.** New optional `follow_user` card option: in the Home Assistant app the radar centres on where you are and shows a marker there, in a browser it keeps showing the house. `center_entity` follows a chosen person or device for everyone instead. The house marker stays at home. Frontend only (browser reload).
 - **Back to now with one tap.** When the map shows another moment, a *Now* button appears above the time label. Leave the card alone for five minutes and it returns to the latest measurement by itself. Frontend only (browser reload).
+- **Hide the timeline.** New optional `timeline` card option (also in the editor under Display): switch it off and the card has no slider and rests on the latest measurement whenever it is not playing, handy on a wall tablet. Frontend only (browser reload).
 - The visual editor can limit the timeline: hours of history and hours of forecast. Frontend only (browser reload).
-- **Hide the timeline.** New optional `timeline` card option (also in the editor under Display): switch it off and the card has no slider and always returns to the latest measurement, handy on a wall tablet. Frontend only (browser reload).
 
 #### Fixed
 
+- Rain sensors and rain protection no longer go *unavailable* for five minutes after a single failed radar update, so automations do not fire twice; after 15 minutes without data they still turn unavailable. Requires restart.
 - A paused card left on the latest measurement now moves on with every new one instead of slowly falling behind. Frontend only (browser reload).
 - The slider no longer gets stuck when you drag it with the mouse a second time. Frontend only (browser reload).
+
+Thanks to marcohediger and N4th4 for the ideas.
+
+#### Under the hood
+
+- ADR-0013: one radar-only coordinator per tracked entity, sharing the proxy cache; positions never appear in attributes, logs or diagnostics.
+- ADR-0014: the card follows a person or chosen entity without storing any positions.
+- ADR-0015: when a paused card moves on with new data, and when it returns to the latest measurement.
+- Downloaded diagnostics include a redacted `tracked_locations` block.
 
 ## [v0.19.0-beta.1] — 2026-12-20
 
@@ -382,7 +404,8 @@ and test improvements from the 2026-08-22 architecture review.
   for the card decoder (#16); full proxy allowlist, cache-header, and
   lifecycle coverage (#17)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.19.0-beta.1...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.19.0...HEAD
+[v0.19.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...v0.19.0
 [v0.19.0-beta.1]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...v0.19.0-beta.1
 [v0.18.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.17.0...v0.18.0
 [v0.17.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.16.0...v0.17.0
