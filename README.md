@@ -41,7 +41,7 @@ Assistant dashboard.
   ~28 h of forecast, as one timeline. Play it, or drag to any moment.
 - **Lightning, snow, sleet and freezing rain** as optional overlays, same as the
   app's own toggles.
-- **Centred on your home** or any place you pick, with the intensity legend in
+- **Centred on your home**, any place you pick or, in the app, on you. Legend in
   mm/h.
 - **No YAML needed.** There's a visual editor, and the defaults just work.
 - **When MeteoSwiss changes something upstream**, you get a small banner
