@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/icon.svg" alt="MeteoSwiss Radar icon: raindrops on a radar screen" width="120" />
+</p>
+
 <h1 align="center">MeteoSwiss Radar</h1>
 
 <p align="center"><em>The app's radar, on your dashboard.</em></p>

@@ -27,50 +27,28 @@ custom_components/meteoswiss_radar/brand/
 
 ## Decision
 
-Use the **official MeteoSwiss logo / app icon** (maintainer decision,
-2026-08-24, reaffirmed 2026-08-25), not a neutral radar-motif substitute.
+An **own icon from the maintainer's icon family** (maintainer decision,
+2026-12-30): raindrops on a radar screen, on the blue ground every
+integration and card of the family shares. It says what the integration
+does, and it does not look like a product of MeteoSwiss.
 
-The icon contains the Swiss cross, protected under the Coat of Arms
-Protection Act (SR 232.21). The maintainer has weighed this for a
-non-commercial community integration and decided to ship it. There is
-precedent for national weather services in Home Assistant's own brand
-set — `meteo_france` (Météo-France) is a core integration.
+It replaces the official MeteoSwiss app icon, which shipped up to v0.19.0
+(decision of 2026-08-24). With it goes the question of the Swiss cross,
+which is protected under the Coat of Arms Protection Act (SR 232.21).
 
-Because the images now live in this repository rather than in a PR
-against a foreign one, that judgement is ours alone; there is no external
-reviewer who will independently raise it.
+## Source and regenerating
 
-## Source
+The source is [`docs/images/icon.svg`](images/icon.svg); the README shows
+the same file. The rules of the family (grid, colours, line widths) are in
+[repo-standard, `docs/icons.md`](https://github.com/chriguschneider/repo-standard/blob/master/docs/icons.md).
 
-The App Store artwork for the official MeteoSwiss app:
-
-- Bundle id: `ch.admin.meteoswiss`
-- Publisher: *Federal Office of Meteorology and Climatology MeteoSwiss*
-- Looked up via the public iTunes Search API (see the script below).
-
-The artwork is fully square and opaque with no rounded-corner alpha baked
-in — exactly what is wanted, since the HA frontend applies its own
-masking. (The web favicon set at
-`https://www.meteoschweiz.admin.ch/static/favicons/` tops out at 192×192
-and must not be upscaled to the 256 needed here.)
-
-## Regenerating
-
-Only necessary when MeteoSwiss changes the app icon. Nothing calls this
-automatically — it is not a build step.
+After a change to the drawing, render the two PNGs and commit them together
+with it. It is not a build step.
 
 ```sh
-pip install Pillow
-python scripts/generate_brands_icon.py
+rsvg-convert -w 256 -h 256 docs/images/icon.svg -o custom_components/meteoswiss_radar/brand/icon.png
+rsvg-convert -w 512 -h 512 docs/images/icon.svg -o custom_components/meteoswiss_radar/brand/icon@2x.png
 ```
-
-It writes straight into `custom_components/meteoswiss_radar/brand/`;
-review the result visually and commit it. Pass `--out <dir>` to render
-somewhere else for inspection first.
-
-Verified end-to-end on 2026-08-25: the iTunes lookup resolves
-`ch.admin.meteoswiss`, and the script writes two valid square, opaque RGB
-PNGs at exactly 256×256 and 512×512.
 
 `tests/test_brands_icon.py` asserts both files exist with the expected
 dimensions, so a missing or malformed icon fails CI rather than silently
@@ -94,7 +72,8 @@ unknown domain on that path. It answers **200 with a picture that reads
 brands-less custom integration gets. So there is no failed request to find
 in devtools; the placeholder *is* the successful response.
 
-Measured on a live instance (2026-08-25, core-2026.8.3, HACS 2.0.5):
+Measured on a live instance (2026-08-25, core-2026.8.3, HACS 2.0.5), with
+the icon files of that time:
 
 ```
 /api/brands/integration/meteoswiss_radar/icon.png?placeholder=no    → 200  20232 bytes
@@ -104,7 +83,7 @@ Measured on a live instance (2026-08-25, core-2026.8.3, HACS 2.0.5):
 https://brands.home-assistant.io/_/meteoswiss_radar/icon.png        → 200  3039 bytes  (placeholder)
 ```
 
-Byte counts match the committed files exactly, so a 200 here proves the real
+Byte counts matched the committed files exactly, so a 200 here proves the real
 file was served rather than a fallback.
 
 This is a known HACS limitation, not a fault in our setup:
@@ -142,8 +121,8 @@ curl -s -o served.png -w '%{http_code} %{size_download}\n' \
 ```
 
 Verified this way on 2026-08-25 against a Pi running core-2026.8.3: both
-`icon.png` and `icon@2x.png` returned 200 byte-identical to the committed
-files, and an unknown domain returned 404.
+`icon.png` and `icon@2x.png` returned 200 byte-identical to the files
+committed then, and an unknown domain returned 404.
 
 Home Assistant decides an integration has branding purely by the folder's
 presence — `has_branding` is `"brand" in _top_level_files` in
