@@ -8,6 +8,10 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
+### Changed
+
+- **New icon.** The integration has its own icon, raindrops on a radar screen, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services*. Requires restart; if the old icon stays, clear the browser cache.
+
 ## [v0.19.0] — 2026-12-25
 
 ![The radar options in Home Assistant with the new "Rain where you are" section and one person picked](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/rain-where-you-are.png)
