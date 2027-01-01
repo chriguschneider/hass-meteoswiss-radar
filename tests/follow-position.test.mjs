@@ -282,3 +282,111 @@ describe("editor follow controls (issue #272)", () => {
     expect(set.emitted.at(-1)).toEqual({ type: "t" });
   });
 });
+
+describe("card without a home location, unavailable entities, DST (issue #297)", () => {
+  const noHome = { config: {}, user: { id: "u1" }, states: states() };
+
+  function makeHomeless(config, hass = noHome) {
+    const t = load();
+    const card = new t.MeteoSwissRadarCard();
+    card._hass = hass;
+    card.setConfig({ type: "t", ...config });
+    const { L, rec } = fakeLeaflet();
+    card.shadowRoot = { getElementById: () => ({}), querySelector: () => new FakeEl("link") };
+    card._createMap(L);
+    return { card, rec };
+  }
+
+  it("no home, no center, no follow: map created without house marker", () => {
+    const { rec } = makeHomeless({});
+    expect(rec.mapOpts.center).toEqual([46.8, 8.2]);
+    expect(rec.markers).toHaveLength(0);
+  });
+
+  it("no home, valid center: centred there, no house marker", () => {
+    const { rec } = makeHomeless({ center: [46.0, 7.0] });
+    expect(rec.mapOpts.center).toEqual([46.0, 7.0]);
+    expect(rec.markers).toHaveLength(0);
+  });
+
+  it("a failed map creation followed by a second try succeeds", async () => {
+    const t = load();
+    const card = new t.MeteoSwissRadarCard();
+    card._hass = { config: { latitude: HOME[0], longitude: HOME[1] }, states: {} };
+    card.setConfig({ type: "t" });
+    Object.defineProperty(card, "isConnected", { get: () => true });
+    const container = {};
+    let failOnce = true;
+    const L = {
+      Layer: { extend: () => class { addTo() { return this; } } },
+      map: () => {
+        if (container.used) throw new Error("Map container is already initialized");
+        container.used = true;
+        return { remove() { container.used = false; }, setView() {}, getZoom: () => 8 };
+      },
+      tileLayer: () => ({
+        addTo() {
+          if (failOnce) {
+            failOnce = false;
+            throw new Error("boom");
+          }
+        },
+      }),
+      divIcon: (o) => o,
+      marker: () => ({ addTo() { return this; }, setLatLng() {} }),
+    };
+    card.shadowRoot = { getElementById: () => container, querySelector: () => new FakeEl("link") };
+    card._renderShell = () => {};
+    card._showError = () => {};
+    card._refreshManifest = () => Promise.resolve();
+    card._loadLeaflet = () => Promise.resolve(L);
+    card._loadData = () => Promise.resolve();
+    card._startRefreshTimer = () => {};
+    await card._maybeInit();
+    expect(card._initialized).toBe(false);
+    expect(card._map).toBeFalsy();
+    await card._maybeInit();
+    expect(card._initialized).toBe(true);
+    expect(card._map).toBeTruthy();
+  });
+
+  it("an unavailable or unknown person with coordinates gives no position", () => {
+    for (const state of ["unavailable", "unknown"]) {
+      const s = states({ "person.x": st(state, { latitude: 46.1, longitude: 7.1 }) });
+      const { rec } = makeCard({ center_entity: "person.x" }, { st: s });
+      expect(rec.mapOpts.center).toEqual(HOME);
+      expect(rec.markers).toHaveLength(1);
+    }
+  });
+
+  describe("play_forecast_until on the evening before a clock change", () => {
+    const zurich = (ts) =>
+      new Date(ts * 1000).toLocaleString("sv-SE", { timeZone: "Europe/Zurich" });
+
+    function endLocal(nowIso, until) {
+      const oldTz = process.env.TZ;
+      process.env.TZ = "Europe/Zurich";
+      try {
+        const t = load();
+        const card = new t.MeteoSwissRadarCard();
+        const now = Date.parse(nowIso) / 1000;
+        card._frames = [{ ts: now, type: "measurement" }];
+        for (let i = 1; i <= 48; i++) card._frames.push({ ts: now + i * 3600, type: "forecast" });
+        card._config = { play_past_hours: 0, play_forecast_hours: 0, play_forecast_until: until };
+        card._computeWindow();
+        return zurich(card._frames[card._winEnd].ts);
+      } finally {
+        if (oldTz === undefined) delete process.env.TZ;
+        else process.env.TZ = oldTz;
+      }
+    }
+
+    it("spring forward (2027-03-28): ends at 06:00 local", () => {
+      expect(endLocal("2027-03-27T21:00:00Z", "06:00")).toBe("2027-03-28 06:00:00");
+    });
+
+    it("fall back (2027-10-31): ends at 06:00 local", () => {
+      expect(endLocal("2027-10-30T20:00:00Z", "06:00")).toBe("2027-10-31 06:00:00");
+    });
+  });
+});
