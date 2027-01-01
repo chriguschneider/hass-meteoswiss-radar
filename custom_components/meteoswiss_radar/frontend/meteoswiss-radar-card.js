@@ -1507,20 +1507,25 @@ class MeteoSwissRadarCard extends HTMLElement {
     }
   }
 
-  async _refreshManifest(force) {
-    // Captured before the awaits: _teardown bumps _epoch, and a response that
-    // lands afterwards must not rewrite frames or resume playback.
+  // _api for a card that may be removed while the request runs. Once _teardown
+  // has advanced the generation the answer is null, for a failure too, so a
+  // late response cannot rewrite frames, resume playback or raise a banner.
+  async _apiWhileCurrent(path) {
     const epoch = this._epoch;
-    let versions;
     try {
-      versions = await this._api("product/output/versions.json");
+      const answer = await this._api(path);
+      return this._epoch === epoch ? answer : null;
     } catch (err) {
-      if (this._epoch !== epoch) {
-        return;
+      if (this._epoch === epoch) {
+        throw err;
       }
-      throw err;
+      return null;
     }
-    if (this._epoch !== epoch) {
+  }
+
+  async _refreshManifest(force) {
+    const versions = await this._apiWhileCurrent("product/output/versions.json");
+    if (!versions) {
       return;
     }
     const version = versions["precipitation/animation"];
@@ -1535,38 +1540,26 @@ class MeteoSwissRadarCard extends HTMLElement {
     const lightningVersion = versions["lightning"];
     if (this._config.layer_lightning && lightningVersion && lightningVersion !== this._lightningVersion) {
       this._lightningVersion = lightningVersion; // prevent duplicate concurrent fetches
-      const lightningEpoch = this._epoch;
-      this._api(
+      this._apiWhileCurrent(
         `product/output/lightning/version__${lightningVersion}/lightning.json`
       )
         .then((json) => {
-          if (this._epoch !== lightningEpoch) {
+          if (!json) {
             return;
           }
           this._lightningMap = parseLightning(json);
           if (this._dataReady) this._showLightningForFrame(this._frameIndex);
         })
         .catch(() => {
-          if (this._epoch !== lightningEpoch) {
-            return;
-          }
           // Allow retry on the next manifest refresh.
           this._lightningVersion = null;
         });
     }
     if (!force && version === this._animVersion) return;
-    let animation;
-    try {
-      animation = await this._api(
-        `product/output/precipitation/animation/version__${version}/de/animation.json`
-      );
-    } catch (err) {
-      if (this._epoch !== epoch) {
-        return;
-      }
-      throw err;
-    }
-    if (this._epoch !== epoch) {
+    const animation = await this._apiWhileCurrent(
+      `product/output/precipitation/animation/version__${version}/de/animation.json`
+    );
+    if (!animation) {
       return;
     }
     const pictures = animation.map_images?.[0]?.pictures || [];
