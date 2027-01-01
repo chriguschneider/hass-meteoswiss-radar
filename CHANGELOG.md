@@ -10,6 +10,8 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ### Fixed
 
+- **Rain protection follows a changed home location.** Changing the home location in Home Assistant now reloads the integration, so the rain sensors look at the new place instead of the old one until the next restart. Requires restart.
+- **Rain forecast in inches.** If your weather entity reports precipitation in inches, light rain in `next_rain` is no longer missed. Requires restart.
 - **Card without a home location.** If Home Assistant has no valid home location, the card now shows a fixed view of Switzerland (or your `center`) without a house marker instead of staying empty, and a failed map start no longer blocks the next try. Frontend only (browser reload).
 - **Follow position ignores unavailable entities.** A person or tracker that is `unavailable` or `unknown` no longer moves the map to its leftover coordinates. Frontend only (browser reload).
 - **`play_forecast_until` on clock-change days.** When the next day has a clock change, playback now ends at the wanted local time instead of an hour off. Frontend only (browser reload).

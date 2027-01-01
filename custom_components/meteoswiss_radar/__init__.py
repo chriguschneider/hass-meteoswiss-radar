@@ -635,6 +635,31 @@ def _home_location(hass: HomeAssistant) -> tuple[float, float] | None:
     return float(latitude), float(longitude)
 
 
+# Value of homeassistant.const.EVENT_CORE_CONFIG_UPDATE, spelled out so the
+# module keeps importing against the minimal HA stubs used in tests.
+_EVENT_CORE_CONFIG_UPDATE = "core_config_updated"
+
+
+def _watch_home_location(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the entry when the home location changes.
+
+    The coordinators keep the coordinates they were built with, so without this
+    rain protection would stay at the old place until a manual reload. The
+    location at setup is compared with the current one, so any other core
+    setting (time zone, units, name) leaves the entry alone. The listener is
+    dropped on unload; the reload registers a fresh one.
+    """
+    at_setup = _home_location(hass)
+
+    async def _core_config_updated(_event: object) -> None:
+        if _home_location(hass) != at_setup:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(
+        hass.bus.async_listen(_EVENT_CORE_CONFIG_UPDATE, _core_config_updated)
+    )
+
+
 async def _async_setup_nowcast(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -768,6 +793,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Before the platforms are forwarded, and decided above so that the
         # removal cannot flip the registry-based "enabled" fallback.
         _remove_stale_tracked_entities(hass, entry)
+
+    if enabled:
+        _watch_home_location(hass, entry)
 
     if not enabled:
         _LOGGER.debug("Local nowcast entities are disabled for this entry")
