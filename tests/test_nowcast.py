@@ -546,7 +546,7 @@ def test_unrecognized_frame_colour_is_counted_as_failure() -> None:
 
     result = _run(coordinator._async_update_data())
 
-    assert result.status.value == "unknown"
+    assert result.status.value == "no_data"
     assert coordinator.frame_failures == 4
 
 
@@ -1505,8 +1505,8 @@ def test_tracked_coordinator_never_reads_the_weather_forecast() -> None:
     assert coordinator.forecast_available is None
 
 
-def test_tracked_coordinator_without_position_reads_unknown() -> None:
-    """No position: UNKNOWN, no frames fetched, and never the home location."""
+def test_tracked_coordinator_without_position_reads_no_data() -> None:
+    """No position: no_data, no frames fetched, and never the home location."""
     coordinator, proxy, _ = _tracked_setup(_States())
     coordinator.data = RainNowcast(
         status=RainStatus.ACTIVE, protection_active=True, currently_wet=True,
@@ -1516,6 +1516,7 @@ def test_tracked_coordinator_without_position_reads_unknown() -> None:
     )
     result = _run(coordinator._async_update_data())
     assert result.status is RainStatus.UNKNOWN
+    assert result.status.value == "no_data"
     assert result.lead_time_minutes is None
     assert result.protection_active is None
     assert coordinator.location_source == "none"
@@ -1524,13 +1525,14 @@ def test_tracked_coordinator_without_position_reads_unknown() -> None:
     proxy.async_get_json.assert_not_called()
 
 
-def test_tracked_coordinator_outside_coverage_reads_unknown() -> None:
+def test_tracked_coordinator_outside_coverage_reads_no_data() -> None:
     coordinator, _, _ = _tracked_setup(
         _phone_at(46.0, 7.0), frame_for=lambda f: {**f, "coords": _OUTSIDE}
     )
     with patch.object(_nowcast_module, "wgs84_to_grid_km", _grid):
         result = _run(coordinator._async_update_data())
     assert result.status is RainStatus.UNKNOWN
+    assert result.status.value == "no_data"
     assert result.lead_time_minutes is None
     assert coordinator.location_in_radar_coverage is False
 
@@ -1549,6 +1551,7 @@ def test_outside_coverage_does_not_carry_an_active_event() -> None:
         outside["on"] = True
         second = _run(coordinator._async_update_data())
     assert second.status is RainStatus.UNKNOWN
+    assert second.status.value == "no_data"
 
 
 @pytest.mark.parametrize(

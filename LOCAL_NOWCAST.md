@@ -29,7 +29,7 @@ on upgrade — an existing rain-protection automation keeps working.
 ## Entities
 
 - `sensor.meteoswiss_radar_rain_nowcast_status` reports `dry`,
-  `approaching`, `active`, or `unknown`.
+  `approaching`, `active`, or `no_data`.
 - `sensor.meteoswiss_radar_rain_in` reports the approximate lead time in
   minutes while rain is approaching. *Disabled by default* — *Next rain*
   already shows it; enable it under the entity's settings for automations.
@@ -212,7 +212,7 @@ until when.
 With *Rain sensors for my home* switched on, pick `person` or `device_tracker`
 entities under *Configure → Rain where you are* (the section is always shown,
 but nothing is set up while the toggle is off), and each gets two more sensors on the same device: *Rain status (Name)*
-(`dry`, `approaching`, `active`, `unknown`) and *Rain in (Name)* (minutes, on
+(`dry`, `approaching`, `active`, `no_data`) and *Rain in (Name)* (minutes, on
 by default). They evaluate the radar at that entity's position on the same
 5-minute refresh, with the same threshold, and share the downloaded frames
 with the home sensors.
@@ -229,8 +229,8 @@ The position is decided on every refresh:
    have no age limit, so someone at home through a router tracker is covered.
 4. Otherwise there is no position.
 
-Without a position, or outside radar coverage, both sensors read `unknown`;
-they never fall back to the home location. A move of 2 km or more starts a
+Without a position, or outside radar coverage, *Rain status* reads `no_data` and
+*Rain in* reads `unknown`; they never fall back to the home location. A move of 2 km or more starts a
 fresh event history. The status sensor's attributes say how the position was
 found, never where: `location_source` (`gps`, `zone` or `none`) and
 `location_age_minutes`. `gps` means the entity's own coordinates: the 1000 m
@@ -248,7 +248,7 @@ sensor or minimum hold per person. The decision is in
 
 Missing or stale current radar data never produces a false all-clear. If the
 current state, a frame colour, or the short forecast window cannot be
-established reliably, the nowcast becomes `unknown`; an already active event
+established reliably, the rain status becomes `no_data`; an already active event
 remains protected until a valid dry window is confirmed.
 
 For safety automations, treat only an explicit `off` as an all-clear. React to

@@ -148,10 +148,26 @@ def test_update_value_status_active() -> None:
     assert sensor._attr_native_value == "active"
 
 
-def test_update_value_status_unknown() -> None:
+def test_update_value_status_no_data() -> None:
     data = _make_nowcast(status=RainStatus.UNKNOWN)
     sensor = _make_sensor(_desc("nowcast_status"), _make_coordinator(data=data))
-    assert sensor._attr_native_value == "unknown"
+    assert sensor._attr_native_value == "no_data"
+
+
+def test_sensors_without_value_stay_none_for_ha_unknown() -> None:
+    """Value-less sensors stay None so Home Assistant reports `unknown`."""
+    no_data = _make_nowcast(status=RainStatus.UNKNOWN)
+    coord = _make_coordinator(data=no_data)
+    assert _make_sensor(_desc("rain_in"), coord)._attr_native_value is None
+    assert _make_sensor(_desc("expected_dry_from"), coord)._attr_native_value is None
+
+    empty_coord = _make_coordinator(data=None)
+    for desc in SENSORS:
+        assert _make_sensor(desc, empty_coord)._attr_native_value is None
+
+    empty_tracked = _tracked_coordinator(data=None)
+    for desc in TRACKED_SENSORS:
+        assert _tracked(desc.key, empty_tracked)._attr_native_value is None
 
 
 def test_update_value_lead_time_minutes() -> None:
@@ -304,31 +320,44 @@ def test_status_sensor_options_cover_every_rain_status() -> None:
 
     The options list is derived from RainStatus, so this guards the pairing: a
     new status that is not also a translated state would ship as a raw slug.
+    Also guards against HA-reserved state names (`unknown`, `unavailable`),
+    which the frontend replaces with its own labels instead of ours (#300).
     """
-    description = next(d for d in SENSORS if d.key == "nowcast_status")
+    expected = {s.value for s in RainStatus}
+    assert expected.isdisjoint({"unknown", "unavailable"})
 
-    assert str(description.device_class) == "enum"
-    assert set(description.options) == {s.value for s in RainStatus}
+    for group in (SENSORS, TRACKED_SENSORS):
+        description = next(d for d in group if d.key == "nowcast_status")
+        assert str(description.device_class) == "enum"
+        assert set(description.options) == expected
 
 
 def test_status_sensor_states_are_translated_in_every_language() -> None:
     """Every status needs a `state` entry in strings.json and all translations.
 
     Without it the frontend falls back to the raw slug, which is what this repo
-    shipped before: `dry` in German, French and Italian alike.
+    shipped before: `dry` in German, French and Italian alike. None of the
+    status values may be a Home Assistant reserved state (`unknown` or
+    `unavailable`), which would hide the translated text (#300).
     """
     root = pathlib.Path(__file__).resolve().parents[1]
     base = root / "custom_components" / "meteoswiss_radar"
     expected = {s.value for s in RainStatus}
+    assert expected.isdisjoint({"unknown", "unavailable"})
 
-    for name in ("strings.json", *(f"translations/{lang}.json"
-                                   for lang in ("de", "en", "fr", "it"))):
+    for name in (
+        "strings.json",
+        *(f"translations/{lang}.json" for lang in ("de", "en", "fr", "it")),
+    ):
         payload = json.loads((base / name).read_text(encoding="utf-8"))
-        states = payload["entity"]["sensor"]["nowcast_status"].get("state", {})
-        assert set(states) == expected, f"{name} is missing status translations"
-        assert all(
-            text.strip() for text in states.values()
-        ), f"{name} has an empty state"
+        for key in ("nowcast_status", "tracked_nowcast_status"):
+            states = payload["entity"]["sensor"][key].get("state", {})
+            assert set(states) == expected, (
+                f"{name} ({key}) is missing status translations"
+            )
+            assert all(
+                text.strip() for text in states.values()
+            ), f"{name} ({key}) has an empty state"
 
 
 def test_rain_in_has_no_state_class() -> None:
@@ -407,11 +436,11 @@ def test_tracked_age_is_only_set_for_gps(source: str) -> None:
     assert attrs == {"location_source": source, "location_age_minutes": None}
 
 
-def test_tracked_sensors_read_unknown_without_position() -> None:
+def test_tracked_sensors_read_no_data_without_position() -> None:
     coordinator = _tracked_coordinator(
         data=_make_nowcast(status=RainStatus.UNKNOWN), source="none", age=None
     )
-    assert _tracked("nowcast_status", coordinator)._attr_native_value == "unknown"
+    assert _tracked("nowcast_status", coordinator)._attr_native_value == "no_data"
     assert _tracked("rain_in", coordinator)._attr_native_value is None
 
 

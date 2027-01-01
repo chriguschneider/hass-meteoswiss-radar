@@ -128,7 +128,7 @@ forecast adds nothing.
 | Entity | What it tells you |
 | --- | --- |
 | `binary_sensor.meteoswiss_radar_rain_protection` | A binary sensor (not a switch) that is `on` from 30 minutes before rain until a 30-minute dry window is confirmed, held on for at least the configured minimum. Attributes include `protection_hold_until`. Radar only, never layered with model data. |
-| `sensor.meteoswiss_radar_rain_nowcast_status` | `dry`, `approaching`, `active` or `unknown`. Attributes you can automate on: `currently_wet`, `protection_active`, `event_start`, `event_end`, `event_end_open`, `warning_lead_minutes`, `dry_window_minutes`. |
+| `sensor.meteoswiss_radar_rain_nowcast_status` | `dry`, `approaching`, `active` or `no_data`. Attributes you can automate on: `currently_wet`, `protection_active`, `event_start`, `event_end`, `event_end_open`, `warning_lead_minutes`, `dry_window_minutes`. |
 | `sensor.meteoswiss_radar_next_rain` | When rain is next expected. Attribute `source` is `radar` or `forecast`; `radar_event_start` is the start of the radar's own event. |
 | `sensor.meteoswiss_radar_rain_in` | Minutes until rain while it is approaching. |
 | `sensor.meteoswiss_radar_expected_dry_from` | When it is expected to be dry again. |
@@ -143,9 +143,9 @@ With *Rain sensors for my home* on, under *Rain where you are* you can pick
 and *Rain in (Name)* sensor, read from the radar wherever that person or phone
 is, every 5 minutes. They use a GPS position (accurate to 1 km, at most 3 hours
 old) or the centre of the zone the person is in; without a usable position, or
-outside radar coverage, both read `unknown`. They are radar only and never fall
-back to your home location. The home sensors and rain protection stay as they
-are.
+outside radar coverage, *Rain status* reads `no_data` and *Rain in* reads
+`unknown`. They are radar only and never fall back to your home location. The
+home sensors and rain protection stay as they are.
 
 Ready for your own notification, e.g. rain within 20 minutes while Alice is out
 (Home Assistant 2024.10 or newer). *Rain in* has a value only while rain is

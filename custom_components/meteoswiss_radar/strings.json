@@ -82,7 +82,7 @@
           "dry": "Dry",
           "approaching": "Rain approaching",
           "active": "Raining",
-          "unknown": "No data"
+          "no_data": "No data"
         }
       },
       "rain_in": {
@@ -100,7 +100,7 @@
           "dry": "Dry",
           "approaching": "Rain approaching",
           "active": "Raining",
-          "unknown": "No data"
+          "no_data": "No data"
         }
       },
       "tracked_rain_in": {

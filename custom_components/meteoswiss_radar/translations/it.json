@@ -82,7 +82,7 @@
           "dry": "Asciutto",
           "approaching": "Pioggia in arrivo",
           "active": "Sta piovendo",
-          "unknown": "Nessun dato"
+          "no_data": "Nessun dato"
         }
       },
       "rain_in": {
@@ -100,7 +100,7 @@
           "dry": "Asciutto",
           "approaching": "Pioggia in arrivo",
           "active": "Sta piovendo",
-          "unknown": "Nessun dato"
+          "no_data": "Nessun dato"
         }
       },
       "tracked_rain_in": {

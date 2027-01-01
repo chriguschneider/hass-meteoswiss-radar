@@ -19,6 +19,7 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ### Changed
 
+- **Breaking — Rain status reports `no_data` instead of `unknown`.** Both the home rain status sensor and the per-person *Rain status* sensors now report `no_data` when there is no usable radar data, so Home Assistant displays the translated "No data" text instead of its built-in "Unknown". Check any automations or templates on the rain status sensor for `unknown` and change them to `no_data`. Sensors without a value (such as *Rain in* or *Expected dry again from*) still report `unknown`. Requires restart.
 - **New icon.** The integration has its own icon, raindrops on a radar screen, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services*. Requires restart; if the old icon stays, clear the browser cache.
 
 ## [v0.19.0] — 2026-12-25
