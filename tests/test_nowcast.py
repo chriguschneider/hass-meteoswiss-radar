@@ -947,6 +947,44 @@ def test_forecast_hours_are_parsed_from_the_service_response() -> None:
     assert coordinator.forecast_available is True
 
 
+def _rain_start(unit: str | None, amount: float):
+    """First rainy hour found for one forecast entry in the given unit."""
+    from custom_components.meteoswiss_radar.nowcast_core import next_rain_from_forecast
+
+    entity = "weather.home"
+    coordinator = _forecast_coordinator(
+        entity,
+        _forecast_response(
+            entity,
+            [
+                {
+                    "datetime": "2099-10-01T15:00:00+00:00",
+                    "precipitation": amount,
+                    "precipitation_probability": 80,
+                }
+            ],
+        ),
+    )
+    attributes = {} if unit is None else {"precipitation_unit": unit}
+    coordinator.hass.states.get.return_value = SimpleNamespace(
+        state="sunny", attributes=attributes
+    )
+    hours = _run(coordinator._async_forecast_hours())
+    return next_rain_from_forecast(hours, datetime(2099, 1, 1, tzinfo=UTC))
+
+
+def test_forecast_in_inches_is_converted_to_millimetres() -> None:
+    assert _rain_start("in", 0.05) is not None  # 1.27 mm
+    assert _rain_start("mm", 0.05) is None
+    assert _rain_start("cm", 0.05) is not None  # 0.5 mm
+
+
+def test_forecast_without_a_unit_is_read_as_millimetres() -> None:
+    assert _rain_start(None, 0.05) is None
+    assert _rain_start(None, 0.3) is not None
+    assert _rain_start("furlongs", 0.05) is None
+
+
 def test_no_weather_entity_means_no_forecast() -> None:
     """Not configured is not the same as "no rain" -- it must stay unknown."""
     coordinator = _forecast_coordinator(None)
@@ -1655,3 +1693,40 @@ def test_tracked_entities_option_reader(stored, expected) -> None:
     entry = MagicMock()
     entry.options = {} if stored is None else {"tracked_location_entities": stored}
     assert _integration.tracked_location_entities(entry) == expected
+
+
+# ---------------------------------------------------------------------------
+# Tests: a changed home location reloads the entry (#299)
+# ---------------------------------------------------------------------------
+
+def _watch(latitude: float = 46.95, longitude: float = 7.44):
+    hass = MagicMock()
+    hass.config.latitude = latitude
+    hass.config.longitude = longitude
+    hass.config_entries.async_reload = AsyncMock()
+    unsub = MagicMock()
+    hass.bus.async_listen.return_value = unsub
+    entry = MagicMock()
+    entry.entry_id = "eid"
+    _integration._watch_home_location(hass, entry)
+    event_type, handler = hass.bus.async_listen.call_args.args
+    return hass, entry, unsub, event_type, handler
+
+
+def test_changed_home_location_reloads_the_entry_once() -> None:
+    hass, _, _, event_type, handler = _watch()
+    assert event_type == "core_config_updated"
+    hass.config.latitude = 47.37
+    _run(handler(SimpleNamespace(data={"latitude": 47.37})))
+    hass.config_entries.async_reload.assert_awaited_once_with("eid")
+
+
+def test_another_core_setting_does_not_reload() -> None:
+    hass, _, _, _, handler = _watch()
+    _run(handler(SimpleNamespace(data={"time_zone": "Europe/Zurich"})))
+    hass.config_entries.async_reload.assert_not_awaited()
+
+
+def test_location_listener_is_dropped_on_unload() -> None:
+    _, entry, unsub, _, _ = _watch()
+    entry.async_on_unload.assert_called_once_with(unsub)

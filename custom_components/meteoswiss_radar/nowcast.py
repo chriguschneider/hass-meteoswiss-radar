@@ -454,10 +454,14 @@ class MeteoSwissRadarNowcastCoordinator(DataUpdateCoordinator[RainNowcast]):
             return None
 
         entry = (response or {}).get(self._weather_entity_id) or {}
+        # The forecast is in the unit of the weather entity, not always mm.
+        to_mm = _precipitation_to_mm(
+            weather_state.attributes.get("precipitation_unit")
+        )
         hours = [
             parsed
             for item in entry.get("forecast") or []
-            if (parsed := _parse_forecast_hour(item)) is not None
+            if (parsed := _parse_forecast_hour(item, to_mm)) is not None
         ]
         self.forecast_available = bool(hours)
         return hours or None
@@ -569,7 +573,18 @@ def _forecast_frames(
     ]
 
 
-def _parse_forecast_hour(item: Any) -> ForecastHour | None:
+# Home Assistant's precipitation depth units (UnitOfPrecipitationDepth) in mm.
+_MM_PER_UNIT = {"mm": 1.0, "cm": 10.0, "in": 25.4}
+
+
+def _precipitation_to_mm(unit: Any) -> float:
+    """Factor from a weather entity's `precipitation_unit` to mm; unknown is mm."""
+    if isinstance(unit, str):
+        return _MM_PER_UNIT.get(unit.strip().lower(), 1.0)
+    return 1.0
+
+
+def _parse_forecast_hour(item: Any, to_mm: float = 1.0) -> ForecastHour | None:
     """Convert one `weather.get_forecasts` entry, or None if it is unusable."""
     if not isinstance(item, dict):
         return None
@@ -586,9 +601,10 @@ def _parse_forecast_hour(item: Any) -> ForecastHour | None:
             return None
         return float(value)
 
+    precipitation = _number("precipitation")
     return ForecastHour(
         start=start,
-        precipitation_mm=_number("precipitation"),
+        precipitation_mm=None if precipitation is None else precipitation * to_mm,
         probability_percent=_number("precipitation_probability"),
     )
 
