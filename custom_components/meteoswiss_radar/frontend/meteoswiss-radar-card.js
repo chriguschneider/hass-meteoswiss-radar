@@ -1515,10 +1515,14 @@ class MeteoSwissRadarCard extends HTMLElement {
     try {
       versions = await this._api("product/output/versions.json");
     } catch (err) {
-      if (this._epoch !== epoch) return;
+      if (this._epoch !== epoch) {
+        return;
+      }
       throw err;
     }
-    if (this._epoch !== epoch) return;
+    if (this._epoch !== epoch) {
+      return;
+    }
     const version = versions["precipitation/animation"];
     if (!version) throw new Error("versions.json has no precipitation/animation entry");
     // Fetch lightning.json once per lightning version — BEFORE the animation
@@ -1536,12 +1540,16 @@ class MeteoSwissRadarCard extends HTMLElement {
         `product/output/lightning/version__${lightningVersion}/lightning.json`
       )
         .then((json) => {
-          if (this._epoch !== lightningEpoch) return;
+          if (this._epoch !== lightningEpoch) {
+            return;
+          }
           this._lightningMap = parseLightning(json);
           if (this._dataReady) this._showLightningForFrame(this._frameIndex);
         })
         .catch(() => {
-          if (this._epoch !== lightningEpoch) return;
+          if (this._epoch !== lightningEpoch) {
+            return;
+          }
           // Allow retry on the next manifest refresh.
           this._lightningVersion = null;
         });
@@ -1553,10 +1561,14 @@ class MeteoSwissRadarCard extends HTMLElement {
         `product/output/precipitation/animation/version__${version}/de/animation.json`
       );
     } catch (err) {
-      if (this._epoch !== epoch) return;
+      if (this._epoch !== epoch) {
+        return;
+      }
       throw err;
     }
-    if (this._epoch !== epoch) return;
+    if (this._epoch !== epoch) {
+      return;
+    }
     const pictures = animation.map_images?.[0]?.pictures || [];
     let frames = pictures
       .filter(
@@ -1903,7 +1915,9 @@ class MeteoSwissRadarCard extends HTMLElement {
     const epoch = this._epoch;
     const p = this._api(url)
       .then((frame) => {
-        if (this._epoch !== epoch) return;
+        if (this._epoch !== epoch) {
+          return;
+        }
         const areas = decodeFrame(frame);
         this._pending.delete(url);
         this._retryAfter.delete(url);
@@ -1917,7 +1931,9 @@ class MeteoSwissRadarCard extends HTMLElement {
         return areas;
       })
       .catch((err) => {
-        if (this._epoch !== epoch) throw err;
+        if (this._epoch !== epoch) {
+          throw err;
+        }
         this._pending.delete(url);
         this._retryAfter.set(url, Date.now() + FRAME_RETRY_BACKOFF_MS);
         this._pruneRetryAfter();
