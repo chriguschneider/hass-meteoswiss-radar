@@ -678,9 +678,9 @@ class MeteoSwissRadarCard extends HTMLElement {
     this._dataReady = false;
     this._lastManifest404Refresh = 0;
     // Generation counter: incremented by _teardown so async continuations
-    // started by _maybeInit/_loadData can detect stale state and bail before
-    // creating a map, starting the refresh timer, or spinning a play loop on
-    // a card that has since been detached.
+    // (_maybeInit, _loadData, and in-flight frame, manifest and lightning
+    // fetches) can detect stale state and return without touching a card
+    // that has since been removed or attached again.
     this._epoch = 0;
     // Play mode remembered when a fail-streak paused playback, so recovery can
     // restart the same loop. null unless a network outage paused us.
@@ -993,9 +993,9 @@ class MeteoSwissRadarCard extends HTMLElement {
   _teardown() {
     this._teardownTimer = null;
     if (!this._initialized) return;
-    // Advance the generation so any _maybeInit/_loadData continuation that
-    // resumes after this point sees stale state and returns without creating
-    // a map, starting a timer, or spinning a play loop.
+    // Advance the generation so any continuation that resumes after this
+    // point sees stale state and returns without creating a map, refilling
+    // the shared cache, changing the banner, or spinning a play loop.
     this._epoch++;
     this._pause();
     this._stopRecoveryTimer();
@@ -1025,6 +1025,10 @@ class MeteoSwissRadarCard extends HTMLElement {
     this._updateAway();
     this._autoplayStarted = false;
     this._playModeBeforeDetach = null;
+    // Drop the outage-pause memory. A manifest that is still in flight would
+    // otherwise restart playback through _maybeResumeAfterFailure on a card
+    // that is already gone (and _teardown does not cancel that fetch).
+    this._pausedByFailure = null;
     // Deregister from the shared decode cache; clears all entries when last card
     // tears down so decoded Float32Arrays are eligible for GC (issue #139).
     if (this._cacheProducts > 0) {
@@ -1503,8 +1507,27 @@ class MeteoSwissRadarCard extends HTMLElement {
     }
   }
 
+  // _api for a card that may be removed while the request runs. Once _teardown
+  // has advanced the generation the answer is null, for a failure too, so a
+  // late response cannot rewrite frames, resume playback or raise a banner.
+  async _apiWhileCurrent(path) {
+    const epoch = this._epoch;
+    try {
+      const answer = await this._api(path);
+      return this._epoch === epoch ? answer : null;
+    } catch (err) {
+      if (this._epoch === epoch) {
+        throw err;
+      }
+      return null;
+    }
+  }
+
   async _refreshManifest(force) {
-    const versions = await this._api("product/output/versions.json");
+    const versions = await this._apiWhileCurrent("product/output/versions.json");
+    if (!versions) {
+      return;
+    }
     const version = versions["precipitation/animation"];
     if (!version) throw new Error("versions.json has no precipitation/animation entry");
     // Fetch lightning.json once per lightning version — BEFORE the animation
@@ -1517,10 +1540,13 @@ class MeteoSwissRadarCard extends HTMLElement {
     const lightningVersion = versions["lightning"];
     if (this._config.layer_lightning && lightningVersion && lightningVersion !== this._lightningVersion) {
       this._lightningVersion = lightningVersion; // prevent duplicate concurrent fetches
-      this._api(
+      this._apiWhileCurrent(
         `product/output/lightning/version__${lightningVersion}/lightning.json`
       )
         .then((json) => {
+          if (!json) {
+            return;
+          }
           this._lightningMap = parseLightning(json);
           if (this._dataReady) this._showLightningForFrame(this._frameIndex);
         })
@@ -1530,9 +1556,12 @@ class MeteoSwissRadarCard extends HTMLElement {
         });
     }
     if (!force && version === this._animVersion) return;
-    const animation = await this._api(
+    const animation = await this._apiWhileCurrent(
       `product/output/precipitation/animation/version__${version}/de/animation.json`
     );
+    if (!animation) {
+      return;
+    }
     const pictures = animation.map_images?.[0]?.pictures || [];
     let frames = pictures
       .filter(
@@ -1873,8 +1902,15 @@ class MeteoSwissRadarCard extends HTMLElement {
     if (until != null && Date.now() < until) {
       return Promise.reject(new Error("frame retry backoff"));
     }
+    // Captured when the fetch starts. _teardown clears the shared cache and
+    // may attach a new generation before this promise settles; applying the
+    // result then would refill the cache or move the new card's banner.
+    const epoch = this._epoch;
     const p = this._api(url)
       .then((frame) => {
+        if (this._epoch !== epoch) {
+          return;
+        }
         const areas = decodeFrame(frame);
         this._pending.delete(url);
         this._retryAfter.delete(url);
@@ -1888,6 +1924,9 @@ class MeteoSwissRadarCard extends HTMLElement {
         return areas;
       })
       .catch((err) => {
+        if (this._epoch !== epoch) {
+          throw err;
+        }
         this._pending.delete(url);
         this._retryAfter.set(url, Date.now() + FRAME_RETRY_BACKOFF_MS);
         this._pruneRetryAfter();
