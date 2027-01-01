@@ -15,6 +15,7 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 - **Card without a home location.** If Home Assistant has no valid home location, the card now shows a fixed view of Switzerland (or your `center`) without a house marker instead of staying empty, and a failed map start no longer blocks the next try. Frontend only (browser reload).
 - **Follow position ignores unavailable entities.** A person or tracker that is `unavailable` or `unknown` no longer moves the map to its leftover coordinates. Frontend only (browser reload).
 - **`play_forecast_until` on clock-change days.** When the next day has a clock change, playback now ends at the wanted local time instead of an hour off. Frontend only (browser reload).
+- **Card removed while it is still loading.** Data that arrives after the card is gone no longer brings back a warning, restarts playback, or keeps decoded pictures in memory. Frontend only (browser reload).
 
 ### Changed
 
