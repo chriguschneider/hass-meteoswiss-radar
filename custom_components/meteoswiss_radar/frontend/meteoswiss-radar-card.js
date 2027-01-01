@@ -626,6 +626,9 @@ function finiteLatLng(lat, lon) {
 function entityLatLng(hass, entityId) {
   const st = typeof entityId === "string" ? hass?.states?.[entityId] : null;
   if (!st) return null;
+  // Same states the nowcast rejects (_UNUSABLE_STATES in nowcast.py): leftover
+  // coordinates of an unavailable tracker are not a position.
+  if (st.state === "unavailable" || st.state === "unknown") return null;
   const own = finiteLatLng(st.attributes?.latitude, st.attributes?.longitude);
   if (own) return own;
   const zones = st.attributes?.in_zones;
@@ -1105,6 +1108,16 @@ class MeteoSwissRadarCard extends HTMLElement {
       // Script load failed (e.g. flaky network). Reset so the next hass/
       // connectedCallback call retries rather than staying permanently broken.
       this._initialized = false;
+      // A half-built map would make the retry fail with "Map container is
+      // already initialized".
+      if (this._map) {
+        try {
+          this._map.remove();
+        } catch (_) {
+          /* already broken; dropping the reference is enough */
+        }
+        this._map = null;
+      }
       SHARED_DECODE_CACHE.detach(this._cacheProducts);
       this._cacheProducts = 0;
       this._showError(err.message || String(err));
@@ -1401,13 +1414,13 @@ class MeteoSwissRadarCard extends HTMLElement {
     const container = this.shadowRoot.getElementById("map");
     const followPos = this._followPos();
     this._followKey = followPos ? followPos.join(",") : null;
-    const center = followPos || this._config.center || [
-      this._hass.config.latitude,
-      this._hass.config.longitude,
-    ];
+    const home = homeLatLng(this._hass);
+    // Without a home, follow position or center, show a fixed view of Switzerland.
+    const center = followPos || this._config.center || home || [46.8, 8.2];
+    const zoom = !followPos && !this._config.center && !home ? 7 : this._config.zoom;
     this._map = L.map(container, {
       center,
-      zoom: this._config.zoom,
+      zoom,
       zoomSnap: 0.5,
       // Attribution lives in the card footer; the map corners stay free
       // for the label (bottom left) and the play button (bottom right).
@@ -1417,15 +1430,17 @@ class MeteoSwissRadarCard extends HTMLElement {
       minZoom: 6,
       maxZoom: 15,
     }).addTo(this._map);
-    L.marker([this._hass.config.latitude, this._hass.config.longitude], {
-      icon: L.divIcon({
-        className: "",
-        html: HOUSE_ICON_SVG,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13],
-      }),
-      interactive: false,
-    }).addTo(this._map);
+    if (home) {
+      L.marker(home, {
+        icon: L.divIcon({
+          className: "",
+          html: HOUSE_ICON_SVG,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+        interactive: false,
+      }).addTo(this._map);
+    }
     this._followMarker = null;
     this._syncFollowMarker(L);
     const RadarLayer = makeRadarLayerClass(L);
@@ -1994,7 +2009,12 @@ class MeteoSwissRadarCard extends HTMLElement {
       const d = new Date(now * 1000);
       d.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
       let ts = d.getTime() / 1000;
-      if (ts <= now) ts += 86400;
+      if (ts <= now) {
+        // Calendar arithmetic, not +86400s: a clock change makes that day 23h/25h.
+        d.setDate(d.getDate() + 1);
+        d.setHours(Number(parts[0]), Number(parts[1]), 0, 0);
+        ts = d.getTime() / 1000;
+      }
       if (ts > endTs) endTs = ts;
     }
     this._winStart = this._nearestIndexByTs(
