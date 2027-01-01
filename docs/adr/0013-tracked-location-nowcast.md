@@ -66,3 +66,11 @@ location fetches that another does not (the active-event extension).
 Positions older than three hours, coarse fixes and places without a known
 zone read `unknown` rather than guessing, so `unknown` is common away from
 GPS. Changing the list reloads the entry like every other option.
+
+## Amendment 2027-01-01 (#300)
+
+The status sensor reads `no_data` instead of `unknown` when there is no
+position or the position is outside radar coverage. Home Assistant reserves
+`unknown` for "no value" and shows its own label for it, so the translated
+"No data" text never appeared. *Rain in* has no value then and still reads
+`unknown`. Decided by: owner.

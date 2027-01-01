@@ -82,7 +82,7 @@
           "dry": "Trocken",
           "approaching": "Regen zieht auf",
           "active": "Es regnet",
-          "unknown": "Keine Daten"
+          "no_data": "Keine Daten"
         }
       },
       "rain_in": {
@@ -100,7 +100,7 @@
           "dry": "Trocken",
           "approaching": "Regen zieht auf",
           "active": "Es regnet",
-          "unknown": "Keine Daten"
+          "no_data": "Keine Daten"
         }
       },
       "tracked_rain_in": {

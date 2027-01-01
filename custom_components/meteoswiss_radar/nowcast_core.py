@@ -56,7 +56,9 @@ class RainStatus(StrEnum):
     DRY = "dry"
     APPROACHING = "approaching"
     ACTIVE = "active"
-    UNKNOWN = "unknown"
+    # "unknown" is reserved by Home Assistant for "no value", so the frontend
+    # would never show our translated "No data" state for it (#300).
+    UNKNOWN = "no_data"
 
 
 @dataclass(frozen=True, slots=True)

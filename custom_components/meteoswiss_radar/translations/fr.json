@@ -82,7 +82,7 @@
           "dry": "Sec",
           "approaching": "Pluie en approche",
           "active": "Il pleut",
-          "unknown": "Aucune donnée"
+          "no_data": "Aucune donnée"
         }
       },
       "rain_in": {
@@ -100,7 +100,7 @@
           "dry": "Sec",
           "approaching": "Pluie en approche",
           "active": "Il pleut",
-          "unknown": "Aucune donnée"
+          "no_data": "Aucune donnée"
         }
       },
       "tracked_rain_in": {
