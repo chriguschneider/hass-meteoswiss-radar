@@ -244,4 +244,56 @@ describe("requests still running when the card is removed (issue #298)", () => {
     expect(card._banner.hidden).toBe(true);
     expect(card._banner.textContent).toBe("");
   });
+
+  it("a manifest request that fails after the teardown is dropped, on a live card it still throws", async () => {
+    for (const failing of ["versions.json", "animation.json"]) {
+      const load = async (removed) => {
+        const card = new MeteoSwissRadarCard();
+        card._config = {};
+        card._initialized = true;
+        const answer = deferred();
+        card._api = (path) =>
+          String(path).endsWith(failing)
+            ? answer.promise
+            : Promise.resolve({ "precipitation/animation": "v9" });
+        const pending = card._refreshManifest(true);
+        await new Promise((done) => setTimeout(done, 0));
+        if (removed) card._teardown();
+        answer.reject(new Error("upstream 502"));
+        return pending;
+      };
+      await expect(load(true)).resolves.toBeUndefined();
+      await expect(load(false)).rejects.toThrow("upstream 502");
+    }
+  });
+
+  it("lightning data of an old request does not reach the re-attached card", async () => {
+    for (const fails of [false, true]) {
+      const card = new MeteoSwissRadarCard();
+      card._config = { layer_lightning: true };
+      card._initialized = true;
+      card._animVersion = "v9";
+      const lightning = deferred();
+      card._api = (path) =>
+        String(path).endsWith("versions.json")
+          ? Promise.resolve({ "precipitation/animation": "v9", lightning: "l1" })
+          : lightning.promise;
+      await card._refreshManifest(false);
+      expect(card._lightningVersion).toBe("l1");
+
+      card._teardown();
+      // Attached again, with lightning data of its own.
+      const own = new Map();
+      card._initialized = true;
+      card._lightningMap = own;
+      card._lightningVersion = "l2";
+
+      if (fails) lightning.reject(new Error("upstream 502"));
+      else lightning.resolve({});
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(card._lightningMap).toBe(own);
+      expect(card._lightningVersion).toBe("l2");
+    }
+  });
 });
