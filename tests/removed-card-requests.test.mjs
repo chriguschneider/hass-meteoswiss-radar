@@ -296,4 +296,27 @@ describe("requests still running when the card is removed (issue #298)", () => {
       expect(card._lightningVersion).toBe("l2");
     }
   });
+
+  it("lightning data still reaches a card that stays, and a failed request is tried again", async () => {
+    for (const fails of [false, true]) {
+      const card = new MeteoSwissRadarCard();
+      card._config = { layer_lightning: true };
+      card._initialized = true;
+      card._animVersion = "v9";
+      card._dataReady = true;
+      const shown = [];
+      card._showLightningForFrame = (index) => shown.push(index);
+      card._api = (path) => {
+        if (String(path).endsWith("versions.json")) {
+          return Promise.resolve({ "precipitation/animation": "v9", lightning: "l1" });
+        }
+        return fails ? Promise.reject(new Error("upstream 502")) : Promise.resolve({});
+      };
+      await card._refreshManifest(false);
+      await new Promise((done) => setTimeout(done, 0));
+
+      expect(card._lightningVersion).toBe(fails ? null : "l1");
+      expect(shown.length).toBe(fails ? 0 : 1);
+    }
+  });
 });
