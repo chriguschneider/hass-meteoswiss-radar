@@ -12,7 +12,7 @@ The play button cycles three states: paused → play the configured window
 | --- | --- | --- |
 | `height` | `400` | Map height in px. |
 | `zoom` | `8` | Initial zoom, in YAML clamped to 6–15 (the visual editor offers 6–14). Out-of-range values fall back to `8`. |
-| `center` | home location | `[lat, lon]` map centre, also settable in the editor's **Location** panel (place search or map). The house marker always follows the Home Assistant home location regardless of this. |
+| `center` | home location | `[lat, lon]` map centre, also settable in the editor's **Location** panel (place search or map). The house marker always follows the Home Assistant home location regardless of this. Without a valid home location the card shows a fixed view of Switzerland and no house marker. |
 | `follow_user` | `false` | In the Home Assistant companion app, centre the map on the `person` of the logged-in user (the person whose `user_id` matches) and show a second marker there. In a browser it does nothing, so a wall tablet keeps showing the house. |
 | `center_entity` | none | A `person`, `device_tracker` or `zone` entity the map follows for everyone, also in a browser. |
 

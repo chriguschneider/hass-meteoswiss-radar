@@ -8,7 +8,24 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 
 ## [Unreleased]
 
-### Fixed
+## [v0.20.0-beta.1] — 2027-01-02
+
+![The rain status of a tracked person in Home Assistant reads "No data"](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-radar/master/docs/images/rain-status-no-data.png)
+
+**The rain status now says "No data" when the radar has none.** Until now Home Assistant showed "Unknown". Behind it the value changes from `unknown` to `no_data`, so **automations that check for it need a small change**. Rain protection also follows when you change your home location, and the card copes better with missing locations and interrupted loading.
+
+**This is a beta** for anyone who wants to try it early: open MeteoSwiss Radar in HACS, choose *Redownload* and switch on *Show beta versions*.
+
+**What you need to do:** restart Home Assistant after updating, then reload the browser. If an automation or template checks the rain status for `unknown`, change it to `no_data`.
+
+### Details
+
+#### Changed
+
+- **Breaking: the rain status reports `no_data` instead of `unknown`.** This affects the rain status sensor for your home, the *Rain status* sensor of each person, and the `status` attribute of *Rain protection*. `has_value()` is now true for `no_data`, so a template that relied on it to skip missing data needs its own check. *Rain protection* itself and sensors without a value (such as *Rain in* or *Expected dry again from*) still report `unknown`. Requires restart.
+- **New icon.** The integration has its own icon, raindrops on a radar screen, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services*. Requires restart; if the old icon stays, clear the browser cache.
+
+#### Fixed
 
 - **Rain protection follows a changed home location.** Changing the home location in Home Assistant now reloads the integration, so the rain sensors look at the new place instead of the old one until the next restart. Requires restart.
 - **Rain forecast in inches.** If your weather entity reports precipitation in inches, light rain in `next_rain` is no longer missed. Requires restart.
@@ -16,11 +33,6 @@ the two existing tags (`0.7.6`, `0.8.0`) keep their original form.
 - **Follow position ignores unavailable entities.** A person or tracker that is `unavailable` or `unknown` no longer moves the map to its leftover coordinates. Frontend only (browser reload).
 - **`play_forecast_until` on clock-change days.** When the next day has a clock change, playback now ends at the wanted local time instead of an hour off. Frontend only (browser reload).
 - **Card removed while it is still loading.** Data that arrives after the card is gone no longer brings back a warning, restarts playback, or keeps decoded pictures in memory. Frontend only (browser reload).
-
-### Changed
-
-- **Breaking — Rain status reports `no_data` instead of `unknown`.** Both the home rain status sensor and the per-person *Rain status* sensors now report `no_data` when there is no usable radar data, so Home Assistant displays the translated "No data" text instead of its built-in "Unknown". Check any automations or templates on the rain status sensor for `unknown` and change them to `no_data`. Sensors without a value (such as *Rain in* or *Expected dry again from*) still report `unknown`. Requires restart.
-- **New icon.** The integration has its own icon, raindrops on a radar screen, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services*. Requires restart; if the old icon stays, clear the browser cache.
 
 ## [v0.19.0] — 2026-12-25
 
@@ -418,7 +430,8 @@ and test improvements from the 2026-08-22 architecture review.
   for the card decoder (#16); full proxy allowlist, cache-header, and
   lifecycle coverage (#17)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.20.0-beta.1...HEAD
+[v0.20.0-beta.1]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.19.0...v0.20.0-beta.1
 [v0.19.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...v0.19.0
 [v0.19.0-beta.1]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.18.0...v0.19.0-beta.1
 [v0.18.0]: https://github.com/chriguschneider/hass-meteoswiss-radar/compare/v0.17.0...v0.18.0
