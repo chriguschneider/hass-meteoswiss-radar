@@ -251,9 +251,11 @@ current state, a frame colour, or the short forecast window cannot be
 established reliably, the rain status becomes `no_data`; an already active event
 remains protected until a valid dry window is confirmed.
 
-For safety automations, treat only an explicit `off` as an all-clear. React to
-`on` immediately, and handle a persistent `unknown` or `unavailable` state as a
-separate fail-safe condition rather than assuming that it means dry weather.
+For safety automations, use the *Rain protection* binary sensor and treat only
+an explicit `off` as an all-clear. React to `on` immediately, and handle a
+persistent `unknown` or `unavailable` state of that sensor as a separate
+fail-safe condition rather than assuming that it means dry weather. The rain
+status sensor reports missing radar data as `no_data` instead.
 
 ## Architecture
 
